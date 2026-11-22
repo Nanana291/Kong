@@ -12,6 +12,7 @@
 -- CreateReferenceDemo is optional and contains presentation/state only.
 -- Controls support live dependencies: DependsOn/SetDependency and Toggle:AddSettings with Reveal/Disable/Dim modes.
 -- Any row supports Locked=true / SetLocked(), with JetZ-native PREMIUM chrome and anchored purchase callout.
+-- Locked toggles and checkboxes show the purchase callout from their normal hit target too.
 -- Locked purchase CTA is fixed: Buy Premium always copies the window Shop URL; per-control callbacks/URLs cannot override it.
 -- Floating window control is always available; touch devices morph to an animated Dynamic Island while the window is hidden.
 -- Settings > Configs owns persistent profiles, clipboard transfer, dirty state and per-game autoload.
@@ -1945,16 +1946,23 @@ function P.Base:_isDisabled(): boolean
     return false
 end
 
-function P.Base:_canLockedAction(): boolean
+function P.Base:_acceptsLockedAction(): boolean
+    if not self._locked then
+        return false
+    end
     local n = self
     while n do
-        if n._disabled or n._dependencyDisabled or n._dependencyBlocked or n._dead then
+        if n._disabled or n._dependencyDisabled or n._dependencyBlocked or n._dead or (n ~= self and n._locked) then
             return false
         end
         n = n._owner
     end
+    return true
+end
+
+function P.Base:_canLockedAction(): boolean
     local w = self._w
-    return self._visible
+    return self:_acceptsLockedAction() and self._visible
         and (not self._root or U.guiVisible(self._root))
         and (not w._dialog or U.owns(w._dialog, self))
         and (not w._drawerOpen or self._kind == "Tab" or self._kind == "Window")
@@ -2459,13 +2467,14 @@ end
 
 function U.popup(owner: any, anchor: GuiObject, size: Vector2, settings: Payload?): any
     local w = owner._w
-    if not owner:_canInteract() or not U.anchorVisible(anchor, w._safe) then
+    local cfg = settings or {}
+    local canOpen = if cfg.LockedPurchase then owner:_canLockedAction() else owner:_canInteract()
+    if not canOpen or not U.anchorVisible(anchor, w._safe) then
         return nil
     end
     if owner._popup then
         return owner._popup
     end
-    local cfg = settings or {}
     w:_hideTip()
     w._life:Remove("popupExitTimer")
     w._life:Remove("popupExit")
@@ -2669,7 +2678,7 @@ function U.hints(n: any, anchor: any)
     end))
 end
 
-function U.button(owner: any, scope: any, parent: Instance, props: Payload, fire: any, visual: any?): any
+function U.button(owner: any, scope: any, parent: Instance, props: Payload, fire: any, visual: any?, allowLocked: boolean?): any
     local object =
         U.make("TextButton", parent, { Text = "", AutoButtonColor = false, Active = true, Selectable = true })
     for k, v in props do
@@ -2680,8 +2689,9 @@ function U.button(owner: any, scope: any, parent: Instance, props: Payload, fire
         local recovery = not w._visible
             and not w._disabled
             and (object == w._floatingToggle or object == w._islandButton or object == w._reopen)
+        local allowed = if allowLocked and owner._locked then owner:_canLockedAction() else owner:_canInteract()
         if
-            (owner:_canInteract() or recovery)
+            (allowed or recovery)
             and object.Interactable
             and U.guiVisible(object)
             and not Pointer
@@ -2815,7 +2825,7 @@ function P.Window:_focusCycle(reverse: boolean): boolean
             (not top or object:IsDescendantOf(top.panel))
             and object.Selectable
             and object.Interactable
-            and (if entry.allowLocked then entry.owner:_canLockedAction() else entry.owner:_canInteract())
+            and (if entry.allowLocked and entry.owner._locked then entry.owner:_canLockedAction() else entry.owner:_canInteract())
             and U.anchorVisible(object, self._safe)
         then
             table.insert(eligible, object)
@@ -2940,7 +2950,7 @@ function P.Window:_globalInput()
                 local top = self._popups[#self._popups]
                 if
                     entry
-                    and entry.owner:_canInteract()
+                    and (if entry.allowLocked and entry.owner._locked then entry.owner:_canLockedAction() else entry.owner:_canInteract())
                     and selected.Interactable
                     and U.anchorVisible(selected, self._safe)
                     and (not top or selected:IsDescendantOf(top.panel))
@@ -6075,7 +6085,7 @@ function U.row(owner: any, kind: string, c: Payload, variant: string): any
         end
         self:_ensureLockChrome()
         self._lockChip.Visible = self._locked
-        self._lockChip.Interactable = self._locked and self:_canLockedAction()
+        self._lockChip.Interactable = self:_acceptsLockedAction()
         self._lockChip.Selectable = self._lockChip.Interactable
         local options = self._lockOptions or {}
         self._lockLabel.Text = U.str(options.Badge, "PREMIUM")
@@ -6174,7 +6184,8 @@ function U.row(owner: any, kind: string, c: Payload, variant: string): any
     function n:_stateRender()
         local enabled = not self:_isDisabled()
         for object, available in self._interactive do
-            local live = enabled and (available == true or available())
+            local live = (enabled or (object == self._lockTarget and self:_acceptsLockedAction()))
+                and (available == true or available())
             object.Interactable = live
             object.Selectable = live
         end
@@ -6262,10 +6273,13 @@ function U.ready(owner: any, n: any): any
     return n
 end
 
-function U.rowButton(n: any, parent: any, props: Payload, fire: any, visual: any?): any
-    local b = U.button(n, n._life, parent, props, fire, visual)
+function U.rowButton(n: any, parent: any, props: Payload, fire: any, visual: any?, allowLocked: boolean?): any
+    local b = U.button(n, n._life, parent, props, fire, visual, allowLocked)
     n._interactive[b] = true
-    U.focusable(n, n._life, b, fire)
+    if allowLocked then
+        n._lockTarget = b
+    end
+    U.focusable(n, n._life, b, fire, allowLocked)
     return b
 end
 
@@ -6524,7 +6538,7 @@ function P.Row:OpenLocked(): boolean
     local width = math.clamp(U.number(options.Width, 304), 230, 390)
     local height = math.clamp(U.number(options.Height, 174), 150, 240)
     local anchor = self._lockChip or self._root
-    local p = U.popup(self, anchor, V(width, height), { Left = true })
+    local p = U.popup(self, anchor, V(width, height), { Left = true, LockedPurchase = true })
     if not p then return false end
     p.kind = "premium"
     local life, host = p.life, p.content
@@ -6826,13 +6840,17 @@ function Build.Check(owner: any, c: Payload, kind: string)
     n._key, n._keyMode = key, if c.KeybindMode == "Hold" then "Hold" else "Toggle"
     local state, redraw: (() -> ())? = "idle", nil
     local hit = U.rowButton(n, n._heading, { Name = "CheckTarget", Size = S(1, 1) }, function()
-        n:Toggle()
+        if n._locked then
+            n:OpenLocked()
+        else
+            n:Toggle()
+        end
     end, function(nextState: string)
         state = nextState
         if redraw then
             redraw()
         end
-    end)
+    end, true)
     local size = if switch then 34 else D.Check
     local anchor = if alignRight then 1 else 0
     local box = U.frame(hit, { Name = "Check", AnchorPoint = V(anchor, 0.5), Position = S(anchor, 0.5), Size = O(size, D.Check) })
