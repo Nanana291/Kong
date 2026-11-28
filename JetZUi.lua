@@ -10495,6 +10495,9 @@ end
 function P.ProfileManager:Names(): { string }
     local names = {}
     local index = self:Read(self.indexPath)
+    if type(index) ~= "table" and self.legacyFolder ~= self.folder then
+        index = self:Read(self.legacyFolder .. "/index.json")
+    end
     if type(index) == "table" and type(index.Profiles) == "table" then
         for _, value in index.Profiles do
             local clean = U.profileName(value)
@@ -10537,6 +10540,7 @@ function P.ProfileManager:ReadProfile(name: string): (any, any)
         local legacy = self:Read(self.legacyFolder .. "/" .. clean .. ".json")
         if legacy then
             data = legacy
+            -- Keep reading old profiles even when migration cannot write yet.
             self:Write(self:Path(clean), legacy)
         end
     end
@@ -10719,7 +10723,10 @@ function P.ProfileManager:SetAutoload(name: string?, enabled: boolean): (boolean
         data.Games[key] = { enabled = false, Game = self.gameName, PlaceId = self.placeId }
     end
     local ok, why = self:Write(self.autoloadPath, data)
-    if ok then self:RefreshUI() end
+    if ok then
+        self.autoloadState = if enabled then "Hydrating" else "Disabled"
+        self:RefreshUI()
+    end
     return ok, why
 end
 
