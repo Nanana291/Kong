@@ -1518,17 +1518,17 @@ function Window:_createFloatingToggle(parent, config)
     U.corner(dot, 3)
     U.bind(self, dot, "BackgroundColor3", "Accent")
     self.floatingLabel, self.floatingIndicator = label, dot
-    local scale = U.new("UIScale", { Scale = 1 }, button)
+    local scale = U.new("UIScale", { Scale = 0.85 }, button)
     local drag, moved = nil, false
     local function clampPosition(x, y)
         local view = host.AbsoluteSize
-        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 112)), math.clamp(y, 4, math.max(4, view.Y - 50)))
+        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 96)), math.clamp(y, 4, math.max(4, view.Y - 44)))
     end
     U.connect(self.bag, button.InputBegan, function(event)
         if not U.primary(event) or drag then return end
         drag = { input = event, start = U.point(event), position = button.AbsolutePosition - host.AbsolutePosition }
         moved = false
-        scale.Scale = 0.94
+        scale.Scale = 0.799
     end)
     U.connect(self.bag, S.Input.InputChanged, function(event)
         if not drag then return end
@@ -1540,14 +1540,14 @@ function Window:_createFloatingToggle(parent, config)
     U.connect(self.bag, S.Input.InputEnded, function(event)
         if not drag or event ~= drag.input then return end
         drag = nil
-        scale.Scale = 1
+        scale.Scale = 0.85
     end)
     U.connect(self.bag, button.Activated, function()
         if self.destroyed or moved then moved = false return end
         self:SetVisible(not self.visible)
     end)
-    U.connect(self.bag, button.MouseEnter, function() if not drag then scale.Scale = 1.04 end end)
-    U.connect(self.bag, button.MouseLeave, function() if not drag then scale.Scale = 1 end end)
+    U.connect(self.bag, button.MouseEnter, function() if not drag then scale.Scale = 0.884 end end)
+    U.connect(self.bag, button.MouseLeave, function() if not drag then scale.Scale = 0.85 end end)
     U.connect(self.bag, host:GetPropertyChangedSignal("AbsoluteSize"), function()
         if button.Position.X.Scale == 0 and button.Position.Y.Scale == 0 then
             clampPosition(button.Position.X.Offset, button.Position.Y.Offset)
