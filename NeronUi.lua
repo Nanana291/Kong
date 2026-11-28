@@ -1464,12 +1464,11 @@ function Window:SetAccent(color)
     end
     return self
 end
--- Independent launcher: the main ScreenGui can be disabled without hiding the reopen control.
+-- The launcher has its own ScreenGui so the same control can reopen the hidden window.
 function Window:_syncFloatingToggle()
-    if not self.floatingGui then return end
-    self.floatingGui.Enabled = self.floatingEnabled and not self.destroyed
-    self.floatingLabel.Text = self.visible and "Hide UI" or "Show UI"
-    self.floatingVisual()
+    if self.floatingGui and self.floatingGui.Parent and not self.destroyed then
+        self.floatingVisual(self.floatingEnabled)
+    end
 end
 
 function Window:SetFloatingToggleEnabled(value)
@@ -1482,91 +1481,390 @@ function Window:IsFloatingToggleEnabled()
     return self.floatingEnabled == true
 end
 
-function Window:_createFloatingToggle(parent, config)
-    self.floatingEnabled = config.FloatingToggle ~= false
-    local name = self.gui.Name .. "_Floating"
-    local old = parent:FindFirstChild(name)
-    if old then old:Destroy() end
-    local gui = U.new("ScreenGui", {
-        Name = name, ResetOnSpawn = false, IgnoreGuiInset = false,
-        DisplayOrder = self.gui.DisplayOrder + 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, parent)
-    self.floatingGui = gui
-    self.bag:Add(gui)
-    local host = U.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, self)
-    local button = U.new("TextButton", {
-        Name = "FloatingToggle", Size = UDim2.fromOffset(46, 46),
-        Position = UDim2.new(0, 14, 0.5, -23), BackgroundColor3 = self.theme.WindowBackground,
-        AutoButtonColor = false, Text = "", Active = true, Selectable = true,
-    }, host)
-    U.corner(button, 9)
-    U.bind(self, button, "BackgroundColor3", "WindowBackground")
-    local gradient = U.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1,1,1), Color3.fromRGB(190,190,200)) }, button)
-    local edge = U.stroke(button, self.theme.Accent, 1.4)
-    U.bind(self, edge, "Color", "Accent")
-    local glow = U.stroke(button, self.theme.Accent, 4)
-    U.bind(self, glow, "Color", "Accent")
-    local eye = Icons.make(button, "eye", 24, self.theme.Accent, self)
-    local closed = Icons.make(button, "eye-off", 24, self.theme.TextSecondary, self)
-    eye.Position, closed.Position = UDim2.fromOffset(11,11), UDim2.fromOffset(11,11)
-    local dot = U.new("Frame", { Size = UDim2.fromOffset(5,5), Position = UDim2.fromOffset(35,6), BackgroundColor3 = self.theme.Accent, BorderSizePixel = 0 }, button)
-    U.corner(dot, 3)
-    U.bind(self, dot, "BackgroundColor3", "Accent")
-    local tip = U.new("Frame", { Size = UDim2.fromOffset(76,25), Position = UDim2.new(0.5,-38,1,7), BackgroundColor3 = self.theme.WindowBackground, Visible = false }, button)
-    U.corner(tip, 6)
-    U.bind(self, tip, "BackgroundColor3", "WindowBackground")
-    local tipEdge = U.stroke(tip, self.theme.Accent, 1)
-    U.bind(self, tipEdge, "Color", "Accent")
-    local label = U.new("TextLabel", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = self.theme.TextPrimary, Text = "" }, tip)
-    U.bind(self, label, "TextColor3", "TextPrimary")
-    self.floatingLabel, self.floatingIndicator = label, dot
-    local scale = U.new("UIScale", { Scale = 1 }, button)
-    local function animate(object, goals, duration)
-        self.motion:To(object, duration or 0.16, goals)
+do
+    local rgb = Color3.fromRGB
+    local white, blue, muted = rgb(255, 255, 255), rgb(124, 180, 250), rgb(113, 133, 163)
+    local center = Vector2.new(0.5, 0.5)
+    local side, radius, tipGap, tipHeight = 62, 10, 10, 20
+    local margin, dragThreshold = 9, 7
+    local tile = UDim2.fromOffset(side, side)
+
+    local function rounded(parent, props, curve)
+        local frame = U.new("Frame", props, parent)
+        U.corner(frame, curve)
+        return frame
     end
-    self.floatingVisual = function()
-        eye.Visible, closed.Visible = self.visible, not self.visible
-        animate(edge, { Transparency = self.visible and 0.08 or 0.65 })
-        animate(glow, { Transparency = self.visible and 0.87 or 1 })
-        animate(dot, { BackgroundTransparency = self.visible and 0 or 1 })
-        animate(scale, { Scale = 1 }, 0.18)
+
+    local function gradient(parent, rotation, top, bottom)
+        return U.new("UIGradient", { Rotation = rotation, Color = ColorSequence.new(top, bottom) }, parent)
     end
-    local drag, moved = nil, false
-    local function clampPosition(x, y)
-        local view = host.AbsoluteSize
-        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 50)), math.clamp(y, 4, math.max(4, view.Y - 50)))
-    end
-    U.connect(self.bag, button.InputBegan, function(event)
-        if not U.primary(event) or drag then return end
-        drag = { input = event, start = U.point(event), position = button.AbsolutePosition - host.AbsolutePosition }
-        moved = false
-        tip.Visible = false
-        animate(scale, { Scale = 0.90 })
-    end)
-    U.connect(self.bag, S.Input.InputChanged, function(event)
-        if not drag then return end
-        if event ~= drag.input and not (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and event.UserInputType == Enum.UserInputType.MouseMovement) then return end
-        local delta = U.point(event) - drag.start
-        if delta.Magnitude > 7 then moved = true end
-        if moved then clampPosition(drag.position.X + delta.X, drag.position.Y + delta.Y) end
-    end)
-    U.connect(self.bag, S.Input.InputEnded, function(event)
-        if not drag or event ~= drag.input then return end
-        drag = nil
-        animate(scale, { Scale = 1 })
-    end)
-    U.connect(self.bag, button.Activated, function()
-        if self.destroyed or moved then moved = false return end
-        self:SetVisible(not self.visible)
-    end)
-    U.connect(self.bag, button.MouseEnter, function() if not drag then tip.Visible = true; animate(scale, { Scale = 1.06 }) end end)
-    U.connect(self.bag, button.MouseLeave, function() tip.Visible = false; if not drag then animate(scale, { Scale = 1 }) end end)
-    U.connect(self.bag, host:GetPropertyChangedSignal("AbsoluteSize"), function()
-        if button.Position.X.Scale == 0 and button.Position.Y.Scale == 0 then
-            clampPosition(button.Position.X.Offset, button.Position.Y.Offset)
+
+    local function makeEye(parent, bag)
+        local icon = U.new("Frame", {
+            Name = "VisibilityEye", AnchorPoint = center, Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(40, 40), ZIndex = 4,
+        }, parent)
+        local strokes, joins = {}, {}
+        local width = 2.2
+        local function curve(list, sign, first, last, steps)
+            local function point(t)
+                return 0.12 + 0.76 * t, 0.5 + sign * 0.85 * t * (1 - t)
+            end
+            local x, y = point(first)
+            for index = 1, steps do
+                local nextX, nextY = point(first + (last - first) * index / steps)
+                local stroke = Icons.line(icon, x, y, nextX, nextY, blue, width)
+                stroke.Size += UDim2.fromOffset(width, 0) -- overlap the round caps at each join
+                list[#list + 1] = stroke
+                x, y = nextX, nextY
+            end
         end
-    end)
-    self:_syncFloatingToggle()
+        -- Crossfade the two small bridges where the slash passes through the eye.
+        curve(strokes, -1, 0, 0.63, 8)
+        curve(joins, -1, 0.63, 0.82, 3)
+        curve(strokes, -1, 0.82, 1, 3)
+        curve(strokes, 1, 0, 0.18, 3)
+        curve(joins, 1, 0.18, 0.37, 3)
+        curve(strokes, 1, 0.37, 1, 8)
+
+        local function pupil(name)
+            return rounded(icon, {
+                Name = name, AnchorPoint = center, Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromOffset(8.4, 8.4), ZIndex = 4,
+            }, 5)
+        end
+        local openPupil, cutPupil = pupil("Pupil"), pupil("SplitPupil")
+        local key = NumberSequenceKeypoint.new
+        U.new("UIGradient", {
+            Rotation = 45,
+            Transparency = NumberSequence.new({
+                key(0, 0), key(0.32, 0), key(0.34, 1), key(0.66, 1), key(0.68, 0), key(1, 0),
+            }),
+        }, cutPupil)
+        local slash = Icons.line(icon, 0.18, 0.8, 0.82, 0.2, muted, 2.4)
+        slash.Name = "Slash"
+        slash.Size += UDim2.fromOffset(2.4, 0)
+        local slashScale = U.new("UIScale", { Scale = 0.7 }, slash)
+        local blend = U.new("NumberValue", { Name = "VisibilityBlend", Value = 1 }, icon)
+        local function paint(alpha)
+            local ink = muted:Lerp(blue, alpha)
+            for _, stroke in ipairs(strokes) do
+                stroke.BackgroundColor3 = ink
+            end
+            for _, join in ipairs(joins) do
+                join.BackgroundColor3 = ink
+                join.BackgroundTransparency = 1 - alpha
+            end
+            openPupil.BackgroundColor3, openPupil.BackgroundTransparency = ink, 1 - alpha
+            cutPupil.BackgroundColor3, cutPupil.BackgroundTransparency = ink, alpha
+            slash.BackgroundColor3, slash.BackgroundTransparency = ink, alpha
+            slashScale.Scale = 1 - 0.3 * alpha
+        end
+        paint(blend.Value)
+        U.connect(bag, blend.Changed, paint)
+        return blend
+    end
+
+    local function makePill(parent)
+        local tip = U.new("Frame", {
+            Name = "ActionPill", AnchorPoint = Vector2.new(0.5, 0),
+            Position = UDim2.new(0.5, 0, 1, tipGap), Size = UDim2.fromOffset(56, tipHeight), ZIndex = 6,
+        }, parent)
+        local outlineColor, lipColor = rgb(71, 80, 98), rgb(44, 51, 65)
+        -- Two diamonds tucked into the inset pill leave a clean border around the pointer.
+        local function pointer(z, size, y, color)
+            U.new("Frame", {
+                AnchorPoint = center, Position = UDim2.new(0.5, 0, 0, y),
+                Size = UDim2.fromOffset(size, size), Rotation = 45, ZIndex = z,
+                BackgroundColor3 = color, BackgroundTransparency = 0,
+            }, tip)
+        end
+        pointer(6, 8, 0.5, outlineColor)
+        local rim = rounded(tip, {
+            Size = UDim2.fromScale(1, 1), ZIndex = 7, BackgroundColor3 = white, BackgroundTransparency = 0,
+        }, 7)
+        gradient(rim, 90, outlineColor, rgb(56, 65, 83))
+        pointer(8, 6.6, 0.9, lipColor)
+        local face = rounded(tip, {
+            Position = UDim2.fromOffset(1, 1), Size = UDim2.new(1, -2, 1, -2),
+            ZIndex = 9, BackgroundColor3 = white, BackgroundTransparency = 0,
+        }, 6)
+        gradient(face, 90, lipColor, rgb(36, 42, 55))
+        return U.new("TextLabel", {
+            Name = "Action", Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamMedium,
+            TextSize = 11, TextColor3 = rgb(237, 241, 249), ZIndex = 10,
+        }, face)
+    end
+
+    local function makeGlass(parent, bag)
+        local visual = rounded(parent, {
+            Name = "Glass", AnchorPoint = center, Position = UDim2.fromScale(0.5, 0.5), Size = tile,
+            BackgroundColor3 = white, BackgroundTransparency = 0.025, ZIndex = 2,
+        }, radius)
+        local scale = U.new("UIScale", { Scale = 1 }, visual)
+        local colors = ColorSequenceKeypoint.new
+        U.new("UIGradient", {
+            Rotation = 112,
+            Color = ColorSequence.new({
+                colors(0, rgb(42, 50, 66)), colors(0.6, rgb(24, 28, 38)), colors(1, rgb(26, 33, 46)),
+            }),
+        }, visual)
+        gradient(U.stroke(visual, white, 0.95), 78, rgb(109, 124, 151), rgb(50, 58, 75))
+
+        local function layer(name, z, color)
+            return rounded(visual, {
+                Name = name, AnchorPoint = center, Position = UDim2.fromScale(0.5, 0.5),
+                Size = UDim2.fromScale(1, 1), ZIndex = z, BackgroundColor3 = color,
+            }, radius)
+        end
+        -- Low-opacity bands make a soft falloff without an image or offscreen texture.
+        local aura = {}
+        for index = 1, 9 do
+            aura[index] = U.stroke(layer("Halo" .. index, 2, blue), rgb(77, 133, 238), 10 - index)
+        end
+        local rim = U.stroke(layer("ActiveRim", 3, blue), white, 1.05)
+        U.new("UIGradient", {
+            Rotation = 60,
+            Color = ColorSequence.new({
+                colors(0, rgb(142, 177, 244)), colors(0.43, rgb(84, 106, 151)), colors(1, rgb(92, 153, 251)),
+            }),
+        }, rim)
+        local bloom = layer("BottomBloom", 3, rgb(89, 149, 252))
+        local key = NumberSequenceKeypoint.new
+        U.new("UIGradient", {
+            Rotation = 90,
+            Transparency = NumberSequence.new({ key(0, 1), key(0.61, 1), key(1, 0.18) }),
+        }, bloom)
+        local sheen = layer("HoverSheen", 3, rgb(169, 199, 255))
+        U.new("UIGradient", { Rotation = 120, Transparency = NumberSequence.new(0.12, 1) }, sheen)
+        local dotPosition = UDim2.new(1, -8, 0, 8)
+        local dot = rounded(visual, {
+            Name = "VisibleIndicator", AnchorPoint = center, Position = dotPosition,
+            Size = UDim2.fromOffset(5, 5), BackgroundColor3 = blue, ZIndex = 5,
+        }, 3)
+        local dotGlow = {}
+        for index = 1, 4 do
+            local diameter = 5 + 2 * (5 - index)
+            dotGlow[index] = rounded(visual, {
+                AnchorPoint = center, Position = dotPosition, Size = UDim2.fromOffset(diameter, diameter),
+                BackgroundColor3 = rgb(87, 156, 254), ZIndex = 4,
+            }, diameter * 0.5)
+        end
+        local eye = makeEye(visual, bag)
+        local function paintGlow(alpha)
+            for index, stroke in ipairs(aura) do
+                stroke.Transparency = 1 - alpha * (0.012 + 0.027 * ((index - 1) / 8) ^ 2)
+            end
+            for index, halo in ipairs(dotGlow) do
+                halo.BackgroundTransparency = 1 - alpha * (0.018 + 0.115 * ((index - 1) / 3) ^ 2)
+            end
+        end
+        paintGlow(eye.Value)
+        U.connect(bag, eye.Changed, paintGlow)
+        local wave = layer("VisibilityPulse", 5, blue)
+        local pulse = U.stroke(wave, blue, 1.1)
+        pulse.Transparency = 1
+        return {
+            root = visual, scale = scale, rim = rim, bloom = bloom, sheen = sheen,
+            dot = dot, eye = eye, label = makePill(visual),
+            pulse = pulse, pulseScale = U.new("UIScale", { Scale = 1 }, wave),
+        }
+    end
+
+    function Window:_createFloatingToggle(parent, config)
+        self.floatingEnabled = config.FloatingToggle ~= false
+        local name = self.gui.Name .. "_Floating"
+        local old = parent:FindFirstChild(name)
+        if old then
+            old:Destroy()
+        end
+        local gui = U.new("ScreenGui", {
+            Name = name, Enabled = false, ResetOnSpawn = false, IgnoreGuiInset = false,
+            DisplayOrder = self.gui.DisplayOrder + 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        })
+        local bag = self.bag:Add(Maid.new(self.motion))
+        bag:Add(gui)
+        local host = U.new("Frame", { Name = "LauncherViewport", Size = UDim2.fromScale(1, 1) }, gui)
+        -- Keep the hitbox still while the artwork inside it compresses or lifts.
+        local button = U.button(host, {
+            Name = "FloatingToggle", Size = tile, Position = UDim2.new(0, 14, 0.5, -side / 2),
+            Active = true, Selectable = true,
+        })
+        local art, motion = makeGlass(button, bag), self.motion
+        self.floatingGui, self.floatingLabel, self.floatingIndicator = gui, art.label, art.dot
+
+        local drag, pointer, blocked, relocated
+        local hovered, selected = false, false
+        local function available()
+            return gui.Enabled and gui.Parent ~= nil and not self.destroyed
+        end
+        local function pose(duration)
+            local pressed = drag and not drag.moved
+            local focused = not drag and (hovered or selected)
+            motion:To(art.scale, duration, { Scale = pressed and 0.9 or focused and 1.055 or 1 })
+            motion:To(art.root, duration, { Position = UDim2.new(0.5, 0, 0.5, focused and -2 or 0) })
+            motion:To(art.sheen, duration, { BackgroundTransparency = pressed and 0.86 or focused and 0.73 or 1 })
+        end
+        local function cancelGesture(duration)
+            drag, pointer, blocked = nil, nil, nil
+            hovered, selected = false, false
+            pose(duration)
+        end
+
+        local lastVisible
+        self.floatingVisual = function(enabled)
+            local visible, wasEnabled = self.visible, gui.Enabled
+            if lastVisible == visible and enabled == wasEnabled then
+                return
+            end
+            local animated = enabled and wasEnabled and lastVisible ~= nil
+            local duration = animated and 0.22 or 0
+            lastVisible = visible
+            if not enabled then
+                cancelGesture(0)
+            end
+            art.label.Text = visible and "Hide UI" or "Show UI"
+            motion:To(art.eye, duration, { Value = visible and 1 or 0 })
+            motion:To(art.rim, duration, { Transparency = visible and 0 or 1 })
+            motion:To(art.bloom, duration, { BackgroundTransparency = visible and 0.76 or 1 })
+            motion:To(art.dot, duration, { BackgroundTransparency = visible and 0 or 1 })
+            if animated then
+                art.pulse.Color = visible and blue or muted
+                motion:To(art.pulse, 0, { Transparency = 0.22 })
+                motion:To(art.pulseScale, 0, { Scale = 0.93 })
+                motion:To(art.label, 0, { Position = UDim2.fromOffset(0, 3), TextTransparency = 0.34 })
+            else
+                motion:To(art.pulseScale, 0, { Scale = 1 })
+            end
+            motion:To(art.pulse, animated and 0.38 or 0, { Transparency = 1 })
+            if animated then
+                motion:To(art.pulseScale, 0.38, { Scale = 1.26 })
+            end
+            motion:To(art.label, duration, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 })
+            gui.Enabled = enabled
+        end
+
+        local function place(x, y)
+            local view = host.AbsoluteSize
+            if view.X <= 0 or view.Y <= 0 then
+                return
+            end
+            local maxX = math.max(0, view.X - side)
+            local maxY = math.max(0, view.Y - side - tipGap - tipHeight)
+            local padX, padY = math.min(margin, maxX * 0.5), math.min(margin, maxY * 0.5)
+            button.Position = UDim2.fromOffset(math.clamp(x, padX, maxX - padX), math.clamp(y, padY, maxY - padY))
+        end
+        local function clampToViewport()
+            if relocated then
+                place(button.Position.X.Offset, button.Position.Y.Offset)
+            else
+                place(14, (host.AbsoluteSize.Y - side) * 0.5)
+            end
+        end
+        local function move(point)
+            local delta = point - drag.start
+            if not drag.moved then
+                if delta.Magnitude <= dragThreshold then
+                    return
+                end
+                drag.moved, blocked, relocated = true, true, true
+                pose(0.15)
+            end
+            place(drag.position.X + delta.X, drag.position.Y + delta.Y)
+        end
+
+        U.connect(bag, button.InputBegan, function(input)
+            if drag or not available() or not U.primary(input) then
+                return
+            end
+            pointer, blocked = input, false
+            drag = { start = U.point(input), position = button.AbsolutePosition - host.AbsolutePosition }
+            pose(0.1)
+        end)
+        U.connect(bag, S.Input.InputChanged, function(input)
+            if not drag or not available() then
+                return
+            end
+            local mouseMove = pointer.UserInputType == Enum.UserInputType.MouseButton1
+                and input.UserInputType == Enum.UserInputType.MouseMovement
+            if input == pointer or mouseMove then
+                move(U.point(input))
+            end
+        end)
+        U.connect(bag, S.Input.InputEnded, function(input)
+            if not drag or input ~= pointer then
+                return
+            end
+            if input.UserInputState == Enum.UserInputState.Cancel then
+                blocked = true
+            else
+                move(U.point(input))
+            end
+            drag = nil
+            pose(0.16)
+        end)
+        U.connect(bag, button.Activated, function(input)
+            if not available() then
+                return
+            end
+            if input and U.primary(input) then
+                -- Activated may arrive before or after InputEnded; block this gesture either way.
+                if input ~= pointer or blocked or input.UserInputState == Enum.UserInputState.Cancel
+                    or (drag and (U.point(input) - drag.start).Magnitude > dragThreshold) then
+                    return
+                end
+                blocked = true
+            end
+            self:SetVisible(not self.visible)
+        end)
+        U.connect(bag, button.MouseEnter, function()
+            if available() then
+                hovered = true
+                pose(0.18)
+            end
+        end)
+        U.connect(bag, button.MouseLeave, function()
+            hovered = false
+            pose(0.16)
+        end)
+        U.connect(bag, button.SelectionGained, function()
+            if available() then
+                selected = true
+                pose(0.18)
+            end
+        end)
+        U.connect(bag, button.SelectionLost, function()
+            selected = false
+            pose(0.16)
+        end)
+        U.connect(bag, S.Input.WindowFocusReleased, function()
+            if available() then
+                cancelGesture(0.16)
+            end
+        end)
+        U.connect(bag, host:GetPropertyChangedSignal("AbsoluteSize"), function()
+            if drag then
+                cancelGesture(0.16)
+            end
+            clampToViewport()
+        end)
+        bag:Add(function()
+            if self.floatingGui == gui then
+                self.floatingGui, self.floatingLabel, self.floatingIndicator, self.floatingVisual = nil, nil, nil, nil
+            end
+        end)
+        U.connect(bag, gui.Destroying, function()
+            if not bag.dead then
+                bag:Remove(gui)
+                motion:Tree(gui)
+                self.bag:Remove(bag, true)
+            end
+        end)
+
+        gui.Parent = parent
+        clampToViewport()
+        self:_syncFloatingToggle()
+    end
 end
 
 function Window:SetVisible(value)
