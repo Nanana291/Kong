@@ -1486,7 +1486,7 @@ do
     local white, blue, muted = rgb(255, 255, 255), rgb(124, 180, 250), rgb(113, 133, 163)
     local center = Vector2.new(0.5, 0.5)
     local side, radius, tipGap, tipHeight = 62, 10, 10, 20
-    local margin, dragThreshold = 9, 7
+    local margin, dragThreshold, holdDelay = 9, 7, 0.45
     local tile = UDim2.fromOffset(side, side)
 
     local function rounded(parent, props, curve)
@@ -1567,7 +1567,7 @@ do
 
     local function makePill(parent)
         local tip = U.new("Frame", {
-            Name = "ActionPill", AnchorPoint = Vector2.new(0.5, 0),
+            Name = "ActionPill", AnchorPoint = Vector2.new(0.5, 0), Visible = false,
             Position = UDim2.new(0.5, 0, 1, tipGap), Size = UDim2.fromOffset(56, tipHeight), ZIndex = 6,
         }, parent)
         local outlineColor, lipColor = rgb(71, 80, 98), rgb(44, 51, 65)
@@ -1590,7 +1590,7 @@ do
             ZIndex = 9, BackgroundColor3 = white, BackgroundTransparency = 0,
         }, 6)
         gradient(face, 90, lipColor, rgb(36, 42, 55))
-        return U.new("TextLabel", {
+        return tip, U.new("TextLabel", {
             Name = "Action", Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamMedium,
             TextSize = 11, TextColor3 = rgb(237, 241, 249), ZIndex = 10,
         }, face)
@@ -1664,9 +1664,10 @@ do
         local wave = layer("VisibilityPulse", 5, blue)
         local pulse = U.stroke(wave, blue, 1.1)
         pulse.Transparency = 1
+        local tip, label = makePill(visual)
         return {
             root = visual, scale = scale, rim = rim, bloom = bloom, sheen = sheen,
-            dot = dot, eye = eye, label = makePill(visual),
+            dot = dot, eye = eye, tip = tip, label = label,
             pulse = pulse, pulseScale = U.new("UIScale", { Scale = 1 }, wave),
         }
     end
@@ -1693,7 +1694,7 @@ do
         local art, motion = makeGlass(button, bag), self.motion
         self.floatingGui, self.floatingLabel, self.floatingIndicator = gui, art.label, art.dot
 
-        local drag, pointer, blocked, relocated
+        local drag, pointer, blocked, relocated, holdCancel
         local hovered, selected = false, false
         local function available()
             return gui.Enabled and gui.Parent ~= nil and not self.destroyed
@@ -1705,7 +1706,15 @@ do
             motion:To(art.root, duration, { Position = UDim2.new(0.5, 0, 0.5, focused and -2 or 0) })
             motion:To(art.sheen, duration, { BackgroundTransparency = pressed and 0.86 or focused and 0.73 or 1 })
         end
+        local function hideTip()
+            if holdCancel then
+                bag:Remove(holdCancel, true)
+                holdCancel = nil
+            end
+            art.tip.Visible = false
+        end
         local function cancelGesture(duration)
+            hideTip()
             drag, pointer, blocked = nil, nil, nil
             hovered, selected = false, false
             pose(duration)
@@ -1732,7 +1741,9 @@ do
                 art.pulse.Color = visible and blue or muted
                 motion:To(art.pulse, 0, { Transparency = 0.22 })
                 motion:To(art.pulseScale, 0, { Scale = 0.93 })
-                motion:To(art.label, 0, { Position = UDim2.fromOffset(0, 3), TextTransparency = 0.34 })
+                if art.tip.Visible then
+                    motion:To(art.label, 0, { Position = UDim2.fromOffset(0, 3), TextTransparency = 0.34 })
+                end
             else
                 motion:To(art.pulseScale, 0, { Scale = 1 })
             end
@@ -1740,7 +1751,9 @@ do
             if animated then
                 motion:To(art.pulseScale, 0.38, { Scale = 1.26 })
             end
-            motion:To(art.label, duration, { Position = UDim2.fromOffset(0, 0), TextTransparency = 0 })
+            motion:To(art.label, art.tip.Visible and duration or 0, {
+                Position = UDim2.fromOffset(0, 0), TextTransparency = 0,
+            })
             gui.Enabled = enabled
         end
 
@@ -1767,6 +1780,7 @@ do
                 if delta.Magnitude <= dragThreshold then
                     return
                 end
+                hideTip()
                 drag.moved, blocked, relocated = true, true, true
                 pose(0.15)
             end
@@ -1778,7 +1792,21 @@ do
                 return
             end
             pointer, blocked = input, false
-            drag = { start = U.point(input), position = button.AbsolutePosition - host.AbsolutePosition }
+            local press = { start = U.point(input), position = button.AbsolutePosition - host.AbsolutePosition }
+            drag = press
+            holdCancel = bag:After(holdDelay, function()
+                if drag ~= press then
+                    return
+                end
+                holdCancel = nil
+                local state = input.UserInputState
+                if blocked or not available() or state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+                    return
+                end
+                -- A hold previews the action; its release must not fire the tap.
+                blocked = true
+                art.tip.Visible = true
+            end)
             pose(0.1)
         end)
         U.connect(bag, S.Input.InputChanged, function(input)
@@ -1795,6 +1823,7 @@ do
             if not drag or input ~= pointer then
                 return
             end
+            hideTip()
             if input.UserInputState == Enum.UserInputState.Cancel then
                 blocked = true
             else
@@ -1809,7 +1838,11 @@ do
             end
             if input and U.primary(input) then
                 -- Activated may arrive before or after InputEnded; block this gesture either way.
-                if input ~= pointer or blocked or input.UserInputState == Enum.UserInputState.Cancel
+                if input ~= pointer then
+                    return
+                end
+                hideTip()
+                if blocked or input.UserInputState == Enum.UserInputState.Cancel
                     or (drag and (U.point(input) - drag.start).Magnitude > dragThreshold) then
                     return
                 end
@@ -1825,6 +1858,9 @@ do
         end)
         U.connect(bag, button.MouseLeave, function()
             hovered = false
+            if drag and pointer.UserInputType == Enum.UserInputType.MouseButton1 then
+                hideTip()
+            end
             pose(0.16)
         end)
         U.connect(bag, button.SelectionGained, function()
