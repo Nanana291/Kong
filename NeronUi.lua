@@ -1464,6 +1464,98 @@ function Window:SetAccent(color)
     end
     return self
 end
+-- Independent launcher: the main ScreenGui can be disabled without hiding the reopen control.
+function Window:_syncFloatingToggle()
+    if not self.floatingGui then return end
+    self.floatingGui.Enabled = self.floatingEnabled and not self.destroyed
+    self.floatingLabel.Text = self.visible and "Hide" or "Show"
+    self.floatingIndicator.BackgroundTransparency = self.visible and 0 or 0.55
+end
+
+function Window:SetFloatingToggleEnabled(value)
+    self.floatingEnabled = value == true
+    self:_syncFloatingToggle()
+    return self
+end
+
+function Window:IsFloatingToggleEnabled()
+    return self.floatingEnabled == true
+end
+
+function Window:_createFloatingToggle(parent, config)
+    self.floatingEnabled = config.FloatingToggle ~= false
+    local name = self.gui.Name .. "_Floating"
+    local old = parent:FindFirstChild(name)
+    if old then old:Destroy() end
+    local gui = U.new("ScreenGui", {
+        Name = name, ResetOnSpawn = false, IgnoreGuiInset = false,
+        DisplayOrder = self.gui.DisplayOrder + 1, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, parent)
+    self.floatingGui = gui
+    self.bag:Add(gui)
+    local host = U.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, self)
+    local button = U.new("TextButton", {
+        Name = "FloatingToggle", Size = UDim2.fromOffset(108, 46),
+        Position = UDim2.new(0, 14, 0.5, -23), BackgroundColor3 = self.theme.WindowBackground,
+        AutoButtonColor = false, Text = "", Active = true, Selectable = true,
+    }, host)
+    U.corner(button, 23)
+    U.bind(self, button, "BackgroundColor3", "WindowBackground")
+    local edge = U.stroke(button, self.theme.Accent, 1.5)
+    U.bind(self, edge, "Color", "Accent")
+    local logo = Icons.make(button, "brand", 22, self.theme.Accent, self)
+    logo.Position = UDim2.fromOffset(12, 12)
+    local label = U.new("TextLabel", {
+        BackgroundTransparency = 1, Position = UDim2.fromOffset(40, 0),
+        Size = UDim2.fromOffset(48, 46), Font = Enum.Font.GothamBold,
+        TextSize = 13, TextColor3 = self.theme.TextPrimary, Text = "",
+    }, button)
+    U.bind(self, label, "TextColor3", "TextPrimary")
+    local dot = U.new("Frame", {
+        Size = UDim2.fromOffset(6, 6), Position = UDim2.fromOffset(91, 20),
+        BackgroundColor3 = self.theme.Accent, BorderSizePixel = 0,
+    }, button)
+    U.corner(dot, 3)
+    U.bind(self, dot, "BackgroundColor3", "Accent")
+    self.floatingLabel, self.floatingIndicator = label, dot
+    local scale = U.new("UIScale", { Scale = 1 }, button)
+    local drag, moved = nil, false
+    local function clampPosition(x, y)
+        local view = host.AbsoluteSize
+        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 112)), math.clamp(y, 4, math.max(4, view.Y - 50)))
+    end
+    U.connect(self.bag, button.InputBegan, function(event)
+        if not U.primary(event) or drag then return end
+        drag = { input = event, start = U.point(event), position = button.AbsolutePosition - host.AbsolutePosition }
+        moved = false
+        scale.Scale = 0.94
+    end)
+    U.connect(self.bag, S.Input.InputChanged, function(event)
+        if not drag then return end
+        if event ~= drag.input and not (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and event.UserInputType == Enum.UserInputType.MouseMovement) then return end
+        local delta = U.point(event) - drag.start
+        if delta.Magnitude > 7 then moved = true end
+        if moved then clampPosition(drag.position.X + delta.X, drag.position.Y + delta.Y) end
+    end)
+    U.connect(self.bag, S.Input.InputEnded, function(event)
+        if not drag or event ~= drag.input then return end
+        drag = nil
+        scale.Scale = 1
+    end)
+    U.connect(self.bag, button.Activated, function()
+        if self.destroyed or moved then moved = false return end
+        self:SetVisible(not self.visible)
+    end)
+    U.connect(self.bag, button.MouseEnter, function() if not drag then scale.Scale = 1.04 end end)
+    U.connect(self.bag, button.MouseLeave, function() if not drag then scale.Scale = 1 end end)
+    U.connect(self.bag, host:GetPropertyChangedSignal("AbsoluteSize"), function()
+        if button.Position.X.Scale == 0 and button.Position.Y.Scale == 0 then
+            clampPosition(button.Position.X.Offset, button.Position.Y.Offset)
+        end
+    end)
+    self:_syncFloatingToggle()
+end
+
 function Window:SetVisible(value)
     if self.destroyed then
         return self
@@ -1482,6 +1574,7 @@ function Window:SetVisible(value)
         self:CloseSettings(true)
     end
     self.gui.Enabled = self.visible
+    self:_syncFloatingToggle()
     Geometry.layout(self)
     if self.visible and not self.activeTab then
         for _, tab in ipairs(self.tabs) do
@@ -10200,6 +10293,7 @@ function Library:CreateWindow(config)
     if config.Accent then
         w:SetAccent(config.Accent)
     end
+    w:_createFloatingToggle(parent, config)
     w.constructed = true
     w.persistence:QueueReady()
     return w
