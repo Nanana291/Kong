@@ -1468,8 +1468,8 @@ end
 function Window:_syncFloatingToggle()
     if not self.floatingGui then return end
     self.floatingGui.Enabled = self.floatingEnabled and not self.destroyed
-    self.floatingLabel.Text = self.visible and "Hide" or "Show"
-    self.floatingIndicator.BackgroundTransparency = self.visible and 0 or 0.55
+    self.floatingLabel.Text = self.visible and "Hide UI" or "Show UI"
+    self.floatingVisual()
 end
 
 function Window:SetFloatingToggleEnabled(value)
@@ -1495,40 +1495,53 @@ function Window:_createFloatingToggle(parent, config)
     self.bag:Add(gui)
     local host = U.frame(gui, { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, self)
     local button = U.new("TextButton", {
-        Name = "FloatingToggle", Size = UDim2.fromOffset(108, 46),
+        Name = "FloatingToggle", Size = UDim2.fromOffset(46, 46),
         Position = UDim2.new(0, 14, 0.5, -23), BackgroundColor3 = self.theme.WindowBackground,
         AutoButtonColor = false, Text = "", Active = true, Selectable = true,
     }, host)
-    U.corner(button, 23)
+    U.corner(button, 9)
     U.bind(self, button, "BackgroundColor3", "WindowBackground")
-    local edge = U.stroke(button, self.theme.Accent, 1.5)
+    local gradient = U.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1,1,1), Color3.fromRGB(190,190,200)) }, button)
+    local edge = U.stroke(button, self.theme.Accent, 1.4)
     U.bind(self, edge, "Color", "Accent")
-    local logo = Icons.make(button, "brand", 22, self.theme.Accent, self)
-    logo.Position = UDim2.fromOffset(12, 12)
-    local label = U.new("TextLabel", {
-        BackgroundTransparency = 1, Position = UDim2.fromOffset(40, 0),
-        Size = UDim2.fromOffset(48, 46), Font = Enum.Font.GothamBold,
-        TextSize = 13, TextColor3 = self.theme.TextPrimary, Text = "",
-    }, button)
-    U.bind(self, label, "TextColor3", "TextPrimary")
-    local dot = U.new("Frame", {
-        Size = UDim2.fromOffset(6, 6), Position = UDim2.fromOffset(91, 20),
-        BackgroundColor3 = self.theme.Accent, BorderSizePixel = 0,
-    }, button)
+    local glow = U.stroke(button, self.theme.Accent, 4)
+    U.bind(self, glow, "Color", "Accent")
+    local eye = Icons.make(button, "eye", 24, self.theme.Accent, self)
+    local closed = Icons.make(button, "eye-off", 24, self.theme.TextSecondary, self)
+    eye.Position, closed.Position = UDim2.fromOffset(11,11), UDim2.fromOffset(11,11)
+    local dot = U.new("Frame", { Size = UDim2.fromOffset(5,5), Position = UDim2.fromOffset(35,6), BackgroundColor3 = self.theme.Accent, BorderSizePixel = 0 }, button)
     U.corner(dot, 3)
     U.bind(self, dot, "BackgroundColor3", "Accent")
+    local tip = U.new("Frame", { Size = UDim2.fromOffset(76,25), Position = UDim2.new(0.5,-38,1,7), BackgroundColor3 = self.theme.WindowBackground, Visible = false }, button)
+    U.corner(tip, 6)
+    U.bind(self, tip, "BackgroundColor3", "WindowBackground")
+    local tipEdge = U.stroke(tip, self.theme.Accent, 1)
+    U.bind(self, tipEdge, "Color", "Accent")
+    local label = U.new("TextLabel", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Font = Enum.Font.GothamMedium, TextSize = 11, TextColor3 = self.theme.TextPrimary, Text = "" }, tip)
+    U.bind(self, label, "TextColor3", "TextPrimary")
     self.floatingLabel, self.floatingIndicator = label, dot
-    local scale = U.new("UIScale", { Scale = 0.85 }, button)
+    local scale = U.new("UIScale", { Scale = 1 }, button)
+    local function animate(object, goals, duration)
+        self.motion:To(object, duration or 0.16, goals)
+    end
+    self.floatingVisual = function()
+        eye.Visible, closed.Visible = self.visible, not self.visible
+        animate(edge, { Transparency = self.visible and 0.08 or 0.65 })
+        animate(glow, { Transparency = self.visible and 0.87 or 1 })
+        animate(dot, { BackgroundTransparency = self.visible and 0 or 1 })
+        animate(scale, { Scale = 1 }, 0.18)
+    end
     local drag, moved = nil, false
     local function clampPosition(x, y)
         local view = host.AbsoluteSize
-        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 96)), math.clamp(y, 4, math.max(4, view.Y - 44)))
+        button.Position = UDim2.fromOffset(math.clamp(x, 4, math.max(4, view.X - 50)), math.clamp(y, 4, math.max(4, view.Y - 50)))
     end
     U.connect(self.bag, button.InputBegan, function(event)
         if not U.primary(event) or drag then return end
         drag = { input = event, start = U.point(event), position = button.AbsolutePosition - host.AbsolutePosition }
         moved = false
-        scale.Scale = 0.799
+        tip.Visible = false
+        animate(scale, { Scale = 0.90 })
     end)
     U.connect(self.bag, S.Input.InputChanged, function(event)
         if not drag then return end
@@ -1540,14 +1553,14 @@ function Window:_createFloatingToggle(parent, config)
     U.connect(self.bag, S.Input.InputEnded, function(event)
         if not drag or event ~= drag.input then return end
         drag = nil
-        scale.Scale = 0.85
+        animate(scale, { Scale = 1 })
     end)
     U.connect(self.bag, button.Activated, function()
         if self.destroyed or moved then moved = false return end
         self:SetVisible(not self.visible)
     end)
-    U.connect(self.bag, button.MouseEnter, function() if not drag then scale.Scale = 0.884 end end)
-    U.connect(self.bag, button.MouseLeave, function() if not drag then scale.Scale = 0.85 end end)
+    U.connect(self.bag, button.MouseEnter, function() if not drag then tip.Visible = true; animate(scale, { Scale = 1.06 }) end end)
+    U.connect(self.bag, button.MouseLeave, function() tip.Visible = false; if not drag then animate(scale, { Scale = 1 }) end end)
     U.connect(self.bag, host:GetPropertyChangedSignal("AbsoluteSize"), function()
         if button.Position.X.Scale == 0 and button.Position.Y.Scale == 0 then
             clampPosition(button.Position.X.Offset, button.Position.Y.Offset)
