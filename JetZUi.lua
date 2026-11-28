@@ -10390,14 +10390,20 @@ function P.ProfileManager.new(w: any, options: any): any
     self.gameName = U.profileName(c.GameName) or U.profileName(w._name) or ("Place_" .. tostring(game.PlaceId))
     self.placeId = game.PlaceId
     self.root = U.str(c.ConfigRoot, "JetZ/Configs")
-    self.folder = self.root .. "/" .. self.gameName
+    -- Use a stable place identity: translated/game display names are not persistent IDs.
+    self.folder = self.root .. "/Place_" .. tostring(self.placeId)
+    self.legacyFolder = self.root .. "/" .. self.gameName
     self.indexPath, self.autoloadPath = self.folder .. "/index.json", self.root .. "/autoload.json"
     self.activeProfile, self.dirty, self.pending, self.applying = nil, false, nil, false
     self.lastResult = nil
     self.autoloadState = self.available and "Idle" or "Filesystem unavailable"
     if self.available then
-        self:EnsureFolder(self.folder)
-        self:PrepareAutoload()
+        local ready, why = self:EnsureFolder(self.folder)
+        if ready then
+            self:PrepareAutoload()
+        else
+            self.autoloadState = "Failed: " .. tostring(why)
+        end
     end
     return self
 end
@@ -10475,8 +10481,8 @@ function P.ProfileManager:Write(path: string, data: any): (boolean, any)
     if not wrote then return false, why end
     local verifyOK, verify = self:Call("readfile", path)
     if not verifyOK or type(verify) ~= "string" then return false, "Write verification failed" end
-    local valid = pcall(Http.JSONDecode, Http, verify)
-    if valid then
+    local valid, decoded = pcall(Http.JSONDecode, Http, verify)
+    if valid and type(decoded) == "table" and verify == raw then
         return true, nil
     end
     return false, "Write verification failed"
@@ -10527,6 +10533,13 @@ function P.ProfileManager:ReadProfile(name: string): (any, any)
     local clean = U.profileName(name)
     if not clean then return nil, "Invalid profile name" end
     local data, why = self:Read(self:Path(clean))
+    if not data and self.legacyFolder ~= self.folder then
+        local legacy = self:Read(self.legacyFolder .. "/" .. clean .. ".json")
+        if legacy then
+            data = legacy
+            self:Write(self:Path(clean), legacy)
+        end
+    end
     if not data then return nil, why end
     if data.Version ~= 1 or type(data.Config) ~= "table" then return nil, "Unsupported profile format" end
     return data, nil
@@ -10583,7 +10596,10 @@ function P.ProfileManager:Hydrate(control: any)
         end
     end
     pending.Flags[flag], pending.Extras[flag] = nil, nil
-    if next(pending.Flags) == nil then self.pending, self.autoloadState = nil, "Ready" end
+    if next(pending.Flags) == nil then
+        self.pending = nil
+        self.autoloadState = "Ready"
+    end
 end
 
 function P.ProfileManager:Apply(data: any, silent: boolean?): (boolean, any)
@@ -10592,13 +10608,19 @@ function P.ProfileManager:Apply(data: any, silent: boolean?): (boolean, any)
     local ok, report = self.window:ImportConfig(data.Config, { Silent = silent == true, Atomic = true, IgnoreUnknown = true })
     self.applying = false
     if not ok then self.lastResult = report return false, report end
-    self:SetPending(data.Config, silent)
-    if self.pending then
-        for flag in table.clone(self.pending.Flags) do
-            local control = self.window._flags[flag]
-            if control then self:Hydrate(control) end
+    -- Only defer flags whose controls do not exist yet. Previously deferring every
+    -- flag could reapply stale values and silently mark a partial restore as Ready.
+    local remaining = {}
+    for _, flag in report.Ignored do
+        if data.Config.Flags and data.Config.Flags[flag] ~= nil then
+            remaining[flag] = data.Config.Flags[flag]
         end
     end
+    self:SetPending({ Flags = remaining, Extras = data.Config.Extras }, silent)
+    if self.pending and next(self.pending.Flags) == nil then
+        self.pending = nil
+    end
+    self.autoloadState = if self.pending then "Hydrating" else "Ready"
     self.lastResult = report
     return true, report
 end
@@ -10610,7 +10632,8 @@ function P.ProfileManager:Load(name: string, silent: boolean?): (boolean, any)
     if not data then return false, why end
     local ok, report = self:Apply(data, silent)
     if ok then
-        self.activeProfile, self.dirty, self.autoloadState = clean, false, "Ready"
+        self.activeProfile, self.dirty = clean, false
+        self.autoloadState = if self.pending then "Hydrating" else "Ready"
         self:RefreshUI()
     end
     return ok, report
@@ -10676,7 +10699,8 @@ end
 
 function P.ProfileManager:GetAutoload(): any
     local record = self:AutoloadData().Games[tostring(self.placeId)]
-    return if type(record) == "table" and record.Game == self.gameName then table.clone(record) else { enabled = false }
+    -- Old records contained a display name; the place ID is the actual identity.
+    return if type(record) == "table" then table.clone(record) else { enabled = false }
 end
 
 function P.ProfileManager:SetAutoload(name: string?, enabled: boolean): (boolean, any)
@@ -10706,6 +10730,9 @@ function P.ProfileManager:PrepareAutoload()
     if not data then self.autoloadState = "Failed: " .. tostring(why) return end
     self.activeProfile, self.dirty, self.autoloadState = auto.profile, false, "Hydrating"
     self:SetPending(data.Config, false)
+    if self.pending and next(self.pending.Flags) == nil then
+        self.pending, self.autoloadState = nil, "Ready"
+    end
 end
 
 function P.ProfileManager:ApplyAutoload(): (boolean, any)
@@ -10740,10 +10767,10 @@ function P.ProfileManager:RefreshUI()
         local auto = self:GetAutoload()
         local w = self.window
         ui.AutoloadStatus:SetText(if auto.enabled
-            then w:Translate("Autoload:") .. " " .. tostring(auto.profile)
+            then w:Translate("Autoload:") .. " " .. tostring(auto.profile) .. " (" .. self.autoloadState .. ")"
             else w:Translate("Autoload:") .. " " .. w:Translate("Off"))
         if ui.AutoloadStatus.SetSeverity then
-            ui.AutoloadStatus:SetSeverity(if auto.enabled then "Success" else "Info")
+            ui.AutoloadStatus:SetSeverity(if string.sub(self.autoloadState, 1, 6) == "Failed" then "Warning" elseif self.autoloadState == "Ready" then "Success" else "Info")
         end
     end
 end
