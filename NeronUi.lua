@@ -2526,7 +2526,7 @@ function Motion:Target(object, property)
     local slots = self.leases[object]
     return slots and slots[property] and slots[property].goal or object[property]
 end
-function Control:VerifyHydration(expected)
+function Control:VerifyHydration(expected, stateOnly)
     if self.destroyed then
         return false, "Destroyed during hydration"
     end
@@ -2536,6 +2536,7 @@ function Control:VerifyHydration(expected)
     if self.flag and not U.equal(self.value, self.window.Flags[self.flag]) then
         return false, "Flag differs"
     end
+    if stateOnly then return true end
     local kind = self.kind
     if kind == "SpatialSelector" then
         local id = self.value.Selected
@@ -14187,46 +14188,27 @@ function Profiles:Apply(data, options)
             if not accepted then
                 return false, reason
             end
-            return control:VerifyHydration(item.expected)
+            return control:VerifyHydration(item.expected, true)
         end)
         control.hydrating = nil
         if not ok or not accepted then
             result.failed += 1
             result.details[item.flag] = not ok and tostring(accepted) or reason or "State verification failed"
-            break
-        end
-        self:Debug("Applying " .. item.flag .. " (" .. control.kind .. ")")
-    end
-    if result.failed > 0 then
-        -- Unexpected setter failures roll back *all* staged changes before any user callback runs.
-        for i = #applied, 1, -1 do
-            local item = applied[i]
-            local normalized, valid = item.control:Deserialize(item.previous)
+            item.rejected = true
+            local restored, valid = control:Deserialize(item.previous)
             if valid then
-                local ok, _, accepted = pcall(
-                    item.control.SetValue,
-                    item.control,
-                    normalized.value,
-                    { Silent = true, Animate = false, Alpha = normalized.alpha, Source = "Rollback" }
-                )
-                local checked, restored = pcall(item.control.VerifyHydration, item.control, item.previous)
-                if not ok or accepted == false or not checked or not restored then
-                    result.details[item.flag] = "Rollback failed"
-                else
-                    item.control.revision = item.previousRevision
-                end
+                pcall(control.SetValue, control, restored.value, { Silent = true, Animate = false, Alpha = restored.alpha, Source = "Rollback" })
             end
+        else
+            self:Debug("Applying " .. item.flag .. " (" .. control.kind .. ")")
         end
-        self.applying = false
-        self.lastResult = result
-        return 0, result.ignored, result
     end
     -- Stage B: all controls/UI/Flags are ready before any feature callback can inspect dependencies.
     if policy.FireCallbacks then
         for _, item in ipairs(plan) do
             local control = item.control
             if
-                not control.destroyed
+                not item.rejected and not control.destroyed
                 and (
                     not U.equal(item.previous, control:Serialize())
                     or control.emissionRevision ~= control.revision
@@ -14252,8 +14234,10 @@ function Profiles:Apply(data, options)
     -- Verify again after callbacks; consumer code is allowed to change state, but that is not a full restore.
     for _, item in ipairs(plan) do
         local control = item.control
-        local ok, verified, reason = pcall(control.VerifyHydration, control, item.expected)
-        if ok and verified then
+        local ok, verified, reason = pcall(control.VerifyHydration, control, item.expected, true)
+        if item.rejected then
+            -- Already counted at the setter stage.
+        elseif ok and verified then
             if not item.callbackFailed then
                 result.applied += 1
             end
@@ -14367,9 +14351,6 @@ function Profiles:Load(name, options)
         end
         self:CancelStartup()
         local _, _, report = self:Apply(data, options)
-        if report.failed > 0 then
-            return false, "RestoreFailure", report
-        end
         self.activeProfile = clean
         self.pendingValues = report.pending
         self.hydrationResult = report
@@ -14378,7 +14359,7 @@ function Profiles:Load(name, options)
         self.baseline = self:Snapshot().values
         self.dirtyFlags = {}
         self.dirty = false
-        return true, report, report
+        return report.failed == 0, report.failed == 0 and report or "RestoreFailure", report
     end, debug.traceback)
     self.busy, self.applying = false, false
     if not ok then
@@ -14503,7 +14484,18 @@ function Profiles:QueueAutoload()
             self.autoloadError = not ok and reason or nil
             self.autoloadResult = report
             if not ok then
-                self.window:Notify("RestoreFailure", Locale.text(self.window, reason or "Failed"), "Warning")
+                local detail = ""
+                if report and report.details then
+                    local keys = {}
+                    for flag in pairs(report.details) do table.insert(keys, flag) end
+                    table.sort(keys)
+                    for _, flag in ipairs(keys) do
+                        if detail ~= "" then detail ..= " | " end
+                        detail ..= flag .. ": " .. tostring(report.details[flag]):sub(1, 160)
+                        if #detail > 400 then break end
+                    end
+                end
+                self.window:Notify("RestoreFailure", detail ~= "" and detail or Locale.text(self.window, reason or "Failed"), "Warning")
             else
                 self.window:Notify(
                     report.ignored > 0 and "LoadedWithWarnings" or "Loaded",
@@ -14519,7 +14511,7 @@ function Profiles:QueueAutoload()
                 )
             end
         end
-        self.autoloadState = "Complete"
+        self.autoloadState = self.autoloadError and "Failed" or (next(self.pendingValues) and "WaitingForControls" or "Complete")
         self:Feedback()
         self:Changed()
     end, true)
