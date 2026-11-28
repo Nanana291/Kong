@@ -8564,8 +8564,8 @@ function Build.Label(owner: any, c: Payload, kind: string)
                 else t.Text
         end,
         {
-            TextWrapped = kind == "Paragraph",
-            TextTruncate = if kind == "Paragraph" then Enum.TextTruncate.None else Enum.TextTruncate.AtEnd,
+            TextWrapped = true,
+            TextTruncate = Enum.TextTruncate.None,
             RichText = c.RichText == true,
             TextYAlignment = if kind == "Paragraph" then Enum.TextYAlignment.Top else Enum.TextYAlignment.Center,
         }
@@ -8606,7 +8606,28 @@ function Build.Label(owner: any, c: Payload, kind: string)
             end
         end))
     else
-        label.Size = UDim2.new(1, -2, 0, n._heightBase)
+        local minimumHeight = n._heightBase
+        local oldMeasure = n._measure
+        function n:_layoutRender()
+            label.Position = O(0, 0)
+            label.Size = UDim2.new(1, -2, 0, self._baseHeight)
+        end
+        function n:_measure()
+            local width = self._root.AbsoluteSize.X / w._scale
+            if width < 12 then
+                width = math.max(90, w._layout.Width - w._layout.Left - w._layout.Right - w._layout.Sidebar)
+            end
+            local count = 0
+            for line in string.gmatch(label.Text .. "\n", "(.-)\n") do
+                count += math.max(1, math.ceil(U.measure(line, label.TextSize) / math.max(1, width - 16)))
+            end
+            self._heightBase = math.max(minimumHeight, count * math.ceil(label.TextSize * 1.3) + 8)
+            oldMeasure(self)
+        end
+        n:_watchSize()
+        n._resizeContent = function()
+            n:_measure()
+        end
     end
     n:_metaRender()
     return U.ready(owner, n)
