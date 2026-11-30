@@ -45,7 +45,7 @@ local Settings = {
     offer = true,
 }
 local TITLE = "Plak"
-local REWARD = "https://flowauth.net/v1/projects/3405/rewards/public/complete/407?reward=reward-mv4jrbf3"
+local REWARD = "https://flowauth.net/reward/22cb301da4b50eaf7e00d61e44a6ac85"
 local DISCORD = "https://dsc.gg/plak"
 local STORE = "https://plak-hub.mysellauth.com/"
 local REGISTRY = "https://raw.githubusercontent.com/Nanana291/Plak/refs/heads/main/Games.json"
