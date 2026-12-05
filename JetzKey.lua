@@ -2285,21 +2285,7 @@ function View.buildLanguage()
     l.noteIcon=U.icon(l.note,"info",19,Theme.accent)
     l.noteTitle=U.label(l.note,"Title","Applied immediately",13,Theme.ink,"bold")
     l.noteBody=U.label(l.note,"Description","Some texts may remain in English.",11,Theme.secondary);l.noteBody.TextWrapped=true
-    l.preview=U.fill(l.page,"LanguagePreview",Theme.surface)
-    U.corner(l.preview,10);U.border(l.preview,Theme.accent,0.55)
-    l.tile=U.fill(l.preview,"LanguageTile",Theme.darkCoral); U.corner(l.tile,12);U.border(l.tile,Theme.accent,0.32)
-    l.glyph=U.middle(l.tile,"NativeLanguage","A / 文",24,Theme.coral,"bold");l.glyph.FontFace=Font.fromEnum(Enum.Font.GothamBold);l.glyph.Size=S(1,1)
-    l.previewTitle=U.middle(l.preview,"Title","Multiple Languages",16,Theme.ink,"bold")
-    l.previewBody=U.middle(l.preview,"Description","Use Plak in your preferred language.",11,Theme.secondary);l.previewBody.TextWrapped=true
-    l.features={}
-    for _,text in ipairs({"Applied immediately","Saved automatically","English fallback"}) do
-        local row=U.make("Frame",l.preview,"Benefit")
-        local icon=U.icon(row,"check",14,Theme.coral)
-        local label=U.label(row,"Text",text,11,Theme.ink)
-        l.features[#l.features+1]={row=row,icon=icon,label=label}
-    end
-    l.current=U.middle(l.preview,"NativeLanguage","",12,Theme.coral,"bold")
-    l.current.FontFace=Font.fromEnum(Enum.Font.GothamMedium)
+
 end
 function View.paintLanguage()
     local l=UI.language
@@ -2307,16 +2293,13 @@ function View.paintLanguage()
     for _,card in ipairs(l.cards) do card.button:paint() end
     l.auto.checked=Settings.autoLanguage
     l.auto:paint()
-    l.current.Text=View.languages[Settings.language][1]
 end
 function View.layoutLanguage(g)
     local l=UI.language
     if not l then return end
     local pad=g.compact and 12 or 20
     local width=math.max(1,g.viewW-pad*2)
-    local stacked=width<580
-    local mainW=stacked and width or math.floor(width*.65)
-    local sideW=stacked and width or width-mainW-10
+    local mainW=width
     local y=8
     View.placeHeading(l.heading,pad,y,width,g.compact,true); y+=76
     local cols=mainW>=440 and 3 or mainW>=225 and 2 or 1
@@ -2344,16 +2327,7 @@ function View.layoutLanguage(g)
     local ny=ay+75
     U.place(l.note,pad,ny,mainW,66)
     U.place(l.noteIcon,10,12,19,19); U.place(l.noteTitle,38,7,mainW-46,20); U.place(l.noteBody,38,28,mainW-46,31)
-    local py=stacked and ny+75 or y
-    U.place(l.preview,stacked and pad or pad+mainW+10,py,sideW,257)
-    U.place(l.tile,(sideW-68)/2,12,68,55)
-    U.place(l.previewTitle,5,73,sideW-10,23)
-    U.place(l.previewBody,9,100,sideW-18,36)
-    for i,f in ipairs(l.features) do
-        U.place(f.row,12,141+(i-1)*23,sideW-24,22);U.place(f.icon,0,4,14,14);U.place(f.label,21,0,math.max(1,sideW-45),22)
-    end
-    U.place(l.current,8,219,sideW-16,25)
-    View.fitScroll(l.page,math.max(ny+66,py+257)+12)
+    View.fitScroll(l.page,ny+66+12)
 end
 
 -- Informational catalog. GameId in Games.json is the *place* identifier.
