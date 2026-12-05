@@ -84,10 +84,13 @@ local Theme = {
 }
 -- Palette values are shared by every page; success/error colors remain semantic.
 View.baseTheme = table.clone(Theme)
+View.colorTweens = {}
+View.paintRegistry = setmetatable({}, { __mode = "k" })
+View.themeRevision = 0
 View.palettes = {
     ["JetZ Dark"] = {},
-    Midnight = { bg=C(12,18,29), sidebar=C(14,22,35), selected=C(24,35,53), surface=C(17,25,39), field=C(23,33,48), raised=C(29,40,57), hover=C(35,47,65), pressed=C(42,54,72), border=C(52,65,85), divider=C(30,42,60) },
-    OLED = { bg=C(0,0,0), sidebar=C(5,5,7), selected=C(17,17,21), surface=C(9,9,12), field=C(14,14,17), raised=C(20,20,24), hover=C(27,27,32), pressed=C(34,34,40), border=C(44,44,50), divider=C(24,24,28) },
+    Midnight = { bg=C(10,17,32), sidebar=C(15,25,46), selected=C(31,49,79), surface=C(20,32,54), field=C(26,42,68), raised=C(35,53,82), hover=C(43,65,99), pressed=C(50,76,115), border=C(63,89,126), divider=C(35,52,80), ink=C(232,242,255), secondary=C(176,199,232), muted=C(119,147,189), nav=C(145,171,211), disabled=C(91,112,148) },
+    OLED = { bg=C(0,0,0), sidebar=C(5,5,7), selected=C(19,19,23), surface=C(9,9,12), field=C(14,14,17), raised=C(23,23,27), hover=C(30,30,35), pressed=C(38,38,44), border=C(54,54,61), divider=C(27,27,32), ink=C(255,255,255), secondary=C(196,196,204), muted=C(145,145,155), nav=C(162,162,171), disabled=C(104,104,113) },
 }
 View.accents = {
     {"Coral",C(240,110,117)}, {"Pink",C(239,95,164)}, {"Purple",C(170,132,240)},
@@ -102,37 +105,85 @@ function View.palette()
     end
     nextTheme.coral = accent
     nextTheme.accent = Settings.accent == "Coral" and View.baseTheme.accent or accent:Lerp(nextTheme.bg, 0.13)
-    nextTheme.darkCoral = Settings.accent == "Coral" and View.baseTheme.darkCoral or nextTheme.bg:Lerp(accent, 0.17)
+    nextTheme.darkCoral = Settings.theme == "JetZ Dark" and Settings.accent == "Coral" and View.baseTheme.darkCoral or nextTheme.bg:Lerp(accent, 0.17)
     return nextTheme
+end
+-- Color3 is a value type. Do not rely on userdata identity as a table key.
+function View.sameColor(a,b)
+    return typeof(a) == "Color3" and typeof(b) == "Color3"
+        and math.abs(a.R-b.R) < 0.0005 and math.abs(a.G-b.G) < 0.0005 and math.abs(a.B-b.B) < 0.0005
 end
 function View.applyPalette()
     local nextTheme, old = View.palette(), table.clone(Theme)
+    if UI.gui then
+        -- Settle active color writers before recoloring; otherwise a previous
+        -- hover tween can finish after the new palette and restore old colors.
+        local pending = {}
+        for record in pairs(View.colorTweens) do pending[#pending+1] = record end
+        for _, record in ipairs(pending) do
+            if record.scope.items[record.slot] == record.dispose then
+                record.scope:remove(record.slot)
+                for prop,value in pairs(record.goals) do
+                    if typeof(value) == "Color3" then pcall(function() record.object[prop] = value end) end
+                end
+            end
+        end
+    end
     for k,v in pairs(nextTheme) do Theme[k] = v end
-    if not UI.gui then return end
-    -- Recolor existing semantic surfaces without rebuilding routes or touching auth.
-    local map = {}
+    if not UI.gui then return true end
+    View.themeRevision += 1
+    local changes = {}
     for k,v in pairs(old) do
-        if v ~= nextTheme[k] then map[v] = nextTheme[k] end
+        if not View.sameColor(v,nextTheme[k]) then
+            changes[#changes+1] = { before=v, after=nextTheme[k] }
+        end
     end
     local function recolor(root)
         for _, obj in ipairs(root:GetDescendants()) do
             if not obj:GetAttribute("FixedPalette") then
-                local properties = {}
-                if obj:IsA("GuiObject") then properties[#properties+1] = "BackgroundColor3" end
-                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then properties[#properties+1] = "TextColor3" end
-                if obj:IsA("TextBox") then properties[#properties+1] = "PlaceholderColor3" end
-                if obj:IsA("ScrollingFrame") then properties[#properties+1] = "ScrollBarImageColor3" end
-                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then properties[#properties+1] = "ImageColor3" end
-                if obj:IsA("UIStroke") then properties[#properties+1] = "Color" end
-                for _, prop in ipairs(properties) do
-                    local value = map[obj[prop]]
-                    if value then obj[prop] = value end
+                local props = {}
+                if obj:IsA("GuiObject") then props[#props+1] = "BackgroundColor3" end
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then props[#props+1] = "TextColor3" end
+                if obj:IsA("TextBox") then props[#props+1] = "PlaceholderColor3" end
+                if obj:IsA("ScrollingFrame") then props[#props+1] = "ScrollBarImageColor3" end
+                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then props[#props+1] = "ImageColor3" end
+                if obj:IsA("UIStroke") then props[#props+1] = "Color" end
+                for _, prop in ipairs(props) do
+                    local value = obj[prop]
+                    for _, change in ipairs(changes) do
+                        if View.sameColor(value,change.before) then obj[prop]=change.after; break end
+                    end
                 end
             end
         end
     end
     recolor(UI.gui)
     if UI.focus then recolor(UI.focus) end
+    -- Explicit authoritative assignments for primary surfaces.
+    UI.shell.BackgroundColor3 = Theme.bg
+    UI.sidebar.BackgroundColor3 = Theme.sidebar
+    UI.stripLine.BackgroundColor3 = Theme.coral
+    if UI.appearance then
+        local a = UI.appearance
+        a.panel.BackgroundColor3, a.preview.BackgroundColor3 = Theme.surface, Theme.surface
+        a.mock.BackgroundColor3, a.mockSide.BackgroundColor3 = Theme.bg, Theme.sidebar
+        a.mockHeader.BackgroundColor3, a.mockMark.BackgroundColor3 = Theme.raised, Theme.darkCoral
+        a.scaleTrack.BackgroundColor3, a.scaleFill.BackgroundColor3 = Theme.field, Theme.coral
+        for _, row in ipairs(a.mockRows) do
+            row.root.BackgroundColor3, row.art.BackgroundColor3, row.action.BackgroundColor3 = Theme.field, Theme.selected, Theme.coral
+        end
+    end
+    -- Re-evaluate state-derived colors (disabled/hover/selected) from current tokens.
+    View.repaintingPalette = true
+    for root, control in pairs(View.paintRegistry) do
+        if root.Parent and not control.scope.dead and control.paint then control:paint() end
+    end
+    if UI.key then UI.key.field:paint() end
+    if UI.games then UI.games.search:paint() end
+    View.repaintingPalette = false
+    UI.gui:SetAttribute("Theme", Settings.theme)
+    UI.gui:SetAttribute("ThemeRevision", View.themeRevision)
+    return View.sameColor(UI.shell.BackgroundColor3,Theme.bg) and View.sameColor(UI.sidebar.BackgroundColor3,Theme.sidebar)
 end
 local Regular = Font.fromEnum(Enum.Font.RobotoMono)
 local FontFace = {
@@ -366,7 +417,7 @@ function U.tween(scope, slot, obj, seconds, goals, style, direction, repeats)
     if scope.dead then
         return
     end
-    if Settings.reduced or seconds <= 0 then
+    if Settings.reduced or View.repaintingPalette or seconds <= 0 then
         for k, value in pairs(goals) do
             obj[k] = value
         end
@@ -377,19 +428,28 @@ function U.tween(scope, slot, obj, seconds, goals, style, direction, repeats)
         TweenInfo.new(seconds / Settings.speed, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out, repeats or 0),
         goals
     )
-    local conn
+    local conn, record
     local function dispose()
+        if record then View.colorTweens[record] = nil end
         conn:Disconnect()
         animation:Cancel()
         animation:Destroy()
     end
     conn = animation.Completed:Connect(function()
+        if record then View.colorTweens[record] = nil end
         conn:Disconnect()
         if scope.items[slot] == dispose then
             scope.items[slot] = nil
         end
         animation:Destroy()
     end)
+    for _, value in pairs(goals) do
+        if typeof(value) == "Color3" then
+            record = { scope=scope,slot=slot,object=obj,goals=goals,dispose=dispose }
+            View.colorTweens[record] = true
+            break
+        end
+    end
     scope:give(slot, dispose)
     animation:Play()
 end
@@ -627,6 +687,8 @@ function U.button(parent, name, action, scope)
     })
     root:SetAttribute("ActionLabel", name)
     local btn = { root = root, enabled = true, hover = false, down = false, scope = scope }
+    View.paintRegistry[root] = btn
+    scope:connect(root.Destroying,function() View.paintRegistry[root] = nil end)
     local function paint()
         if btn.paint then
             btn.paint(btn)
@@ -700,7 +762,7 @@ function U.action(parent, text, name, primary, callback, scope)
             or Theme.field
         self.label.TextColor3 = ink
         self.inkIcon(ink)
-        self.edge.Color = primary and fill or enabled and C(79, 75, 87) or Theme.border
+        self.edge.Color = primary and fill or enabled and Theme.border:Lerp(Theme.secondary,0.25) or Theme.border
         U.tween(self.scope, self, root, 0.10, { BackgroundColor3 = fill })
     end
     root.BackgroundColor3 = primary and Theme.coral or Theme.field
@@ -1405,8 +1467,8 @@ function View.account()
     end
     local tone = premium and not expired and Theme.coral or Theme.ink
     a.planText.Text, a.planText.TextColor3 = label, tone
-    a.plan.BackgroundColor3 = premium and not expired and C(48, 29, 33) or Theme.field
-    a.tile.BackgroundColor3 = premium and not expired and C(76, 38, 44) or Theme.raised
+    a.plan.BackgroundColor3 = premium and not expired and Theme.field:Lerp(Theme.coral,0.13) or Theme.field
+    a.tile.BackgroundColor3 = premium and not expired and Theme.raised:Lerp(Theme.coral,0.25) or Theme.raised
     a.edge.Color = premium and not expired and Theme.coral or Theme.border
     a.crown.Visible, a.person.Visible = premium, not premium
     a.badgeText.Text = expired and "Expired" or confirmed and (hasTier and "Active" or "Verified") or "Inactive"
@@ -1690,7 +1752,10 @@ function View.buildAppearance()
         return r
     end
     local function changeTheme()
-        View.applyPalette()
+        if not View.applyPalette() then
+            Loader:Toast({Type="warning",Title="Appearance Not Applied",Subtitle="Could not update the interface palette."})
+            return
+        end
         Prefs.changed(false)
         View.paint()
         for _, tab in pairs(UI.sides) do tab:paint() end
@@ -1818,9 +1883,13 @@ function View.paintAppearance()
     if not a or not State.alive then return end
     for _, item in ipairs(a.themes) do
         item.button:setText(item.name)
-        item.button.edge.Color=item.name==Settings.theme and Theme.coral or Theme.border
-        item.button.edge.Thickness=item.name==Settings.theme and 2 or 1
-        item.button.label.TextColor3=item.name==Settings.theme and Theme.coral or Theme.ink
+        local selected=item.name==Settings.theme
+        item.button.scope:remove(item.button)
+        item.button.root.BackgroundColor3=selected and Theme.darkCoral or Theme.field
+        item.button.edge.Color=selected and Theme.coral or Theme.border
+        item.button.edge.Thickness=selected and 2 or 1
+        item.button.label.TextColor3=selected and Theme.coral or Theme.ink
+        item.button.inkIcon(item.button.label.TextColor3)
     end
     for _, item in ipairs(a.swatches) do
         item.check.Visible=item.name==Settings.accent
@@ -2232,7 +2301,7 @@ end
 function Catalog.newRow()
     local card = { root = U.fill(UI.games.list, "GameCard", Theme.field) }
     U.corner(card.root, 9)
-    U.border(card.root, C(53, 49, 58), 0.16)
+    U.border(card.root, Theme.border, 0.16)
     card.art = U.fill(card.root, "Thumbnail", Theme.surface)
     U.corner(card.art, 7)
     card.art.ClipsDescendants = true
@@ -2247,7 +2316,7 @@ function Catalog.newRow()
     card.placeholder.Size = UDim2.new(1, -10, 1, 0)
     card.placeholder.Position = O(5, 0)
     card.placeholder.TextWrapped = true
-    card.div = U.fill(card.root, "MediaDivider", C(73, 70, 80))
+    card.div = U.fill(card.root, "MediaDivider", Theme.divider)
     card.label = U.label(card.root, "Supported Game", "Supported Game", 10, Theme.secondary, "medium")
     card.title = U.label(card.root, "GameName", "", 17, Theme.ink, "bold")
     card.title.TextWrapped = true
@@ -2539,7 +2608,7 @@ function View.aboutCard(parent, name, glyph, callback)
         obj.ZIndex = 3
     end
     function c.button:paint()
-        local color = self.down and Theme.pressed or self.hover and C(46, 29, 36) or c.base
+        local color = self.down and Theme.pressed or self.hover and Theme.raised:Lerp(Theme.coral,0.20) or Theme.surface:Lerp(Theme.coral,c.tintAmount or 0.08)
         c.panel.BackgroundColor3 = color or Theme.field
         c.edge.Transparency = self.hover and 0.12 or c.restEdge or 0.56
     end
@@ -2559,7 +2628,7 @@ function View.buildAbout()
             View.link(Settings.communityLink or DISCORD, "Discord Link Copied")
         end
     end)
-    a.discord.base, a.discord.restEdge = C(34, 23, 28), 0.30
+    a.discord.tintAmount, a.discord.restEdge = 0.08, 0.30
     a.discord.detail.Text = "Join our Discord"
     a.discord.button.root:SetAttribute("ActionLabel", "Copy Plak Community Discord invite")
     a.discord.url = U.label(a.discord.panel, "Invite", DISCORD, 11, C(243, 158, 169), "medium")
@@ -2567,13 +2636,13 @@ function View.buildAbout()
     a.discord.copyIcon.ZIndex = 3
     a.discord.url.ZIndex = 3
     a.lifetime = View.aboutCard(a.page, "Lifetime Key", "crown", View.purchase)
-    a.lifetime.base, a.lifetime.restEdge = C(39, 24, 32), 0.38
+    a.lifetime.tintAmount, a.lifetime.restEdge = 0.10, 0.38
     a.lifetime.detail.Text = "One-time purchase"
     a.lifetime.button.root:SetAttribute("ActionLabel", "Copy Plak store link for Lifetime Key")
     a.lifetime.foot = U.label(a.lifetime.panel, "Term", "Lifetime access", 11, Theme.secondary)
     a.lifetime.footIcon = U.icon(a.lifetime.panel, "infinity", 14, Theme.coral)
     a.monthly = View.aboutCard(a.page, "Monthly Key", "calendar", View.purchase)
-    a.monthly.base, a.monthly.restEdge = C(37, 26, 33), 0.43
+    a.monthly.tintAmount, a.monthly.restEdge = 0.07, 0.43
     a.monthly.detail.Text = "Monthly license"
     a.monthly.button.root:SetAttribute("ActionLabel", "Copy Plak store link for Monthly Key")
     a.monthly.foot = U.label(a.monthly.panel, "Term", "Monthly access", 11, Theme.secondary)
@@ -2718,7 +2787,7 @@ function FX.build()
         AnchorPoint = V(0.5, 0.5),
         Position = S(0.5, 0.5),
         GroupTransparency = 1,
-        BackgroundColor3 = C(19, 18, 23),
+        BackgroundColor3 = Theme.raised,
         BackgroundTransparency = 0,
     })
     U.corner(f.panel, 11)
@@ -4392,6 +4461,8 @@ local function initialize()
     View.layout(false)
     View.paint()
     UI.gui.Enabled = true
+    UI.gui:SetAttribute("Theme", Settings.theme)
+    UI.gui:SetAttribute("ThemeRevision", View.themeRevision)
     Catalog.fetch()
 end
 local ok = pcall(initialize)
