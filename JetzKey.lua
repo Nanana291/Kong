@@ -8,6 +8,7 @@ local Services = {
     Run = game:GetService("RunService"),
     Http = game:GetService("HttpService"),
     Media = game:GetService("ContentProvider"),
+    Locale = game:GetService("LocalizationService"),
 }
 local U, View, Auth, Prefs, Catalog, FX = {}, {}, {}, {}, {}, {}
 local Loader = {
@@ -41,6 +42,7 @@ local Settings = {
     accent = "Coral",
     speed = 1,
     language = "en",
+    autoLanguage = false,
     behavior = "destroy",
     toggle = Enum.KeyCode.RightShift,
     keyVisible = false,
@@ -361,6 +363,183 @@ function Scope:destroy()
 end
 
 local Life = Scope.new()
+-- Native localization: canonical source text is retained for every registered label.
+View.languageOrder = {"en","es","pt","fr","it","de","ru","zh","ja"}
+View.languages = {
+    en={"English","English","EN"}, es={"Español","Spanish","ES"}, pt={"Português","Portuguese (BR)","PT"},
+    fr={"Français","French","FR"}, it={"Italiano","Italian","IT"}, de={"Deutsch","German","DE"},
+    ru={"Русский","Russian","RU"}, zh={"中文","Chinese (Simplified)","ZH"}, ja={"日本語","Japanese","JA"},
+}
+View.dictionary = {}
+for line in string.gmatch([==[
+Key System|Sistema de claves|Sistema de chaves|Système de clés|Sistema chiavi|Schlüsselsystem|Система ключей|密钥系统|キーシステム
+Key|Clave|Chave|Clé|Chiave|Schlüssel|Ключ|密钥|キー
+Account|Cuenta|Conta|Compte|Account|Konto|Аккаунт|账户|アカウント
+Status|Estado|Status|Statut|Stato|Status|Статус|状态|ステータス
+Games|Juegos|Jogos|Jeux|Giochi|Spiele|Игры|游戏|ゲーム
+About|Acerca de|Sobre|À propos|Informazioni|Über|О Plak|关于|概要
+Settings|Ajustes|Configurações|Paramètres|Impostazioni|Einstellungen|Настройки|设置|設定
+Appearance|Apariencia|Aparência|Apparence|Aspetto|Darstellung|Внешний вид|外观|外観
+Language|Idioma|Idioma|Langue|Lingua|Sprache|Язык|语言|言語
+Change the interface language of Plak.|Cambia el idioma de la interfaz de Plak.|Altere o idioma da interface do Plak.|Changez la langue de Plak.|Cambia la lingua di Plak.|Ändere die Sprache von Plak.|Измените язык интерфейса Plak.|更改 Plak 的界面语言。|Plak の表示言語を変更します。
+Auto-detect Language|Detectar idioma|Detectar idioma|Détection automatique|Rileva lingua|Sprache erkennen|Автоопределение языка|自动检测语言|言語の自動検出
+Use your Roblox language automatically.|Usa automáticamente el idioma de Roblox.|Use automaticamente o idioma do Roblox.|Utilisez la langue de Roblox automatiquement.|Usa automaticamente la lingua di Roblox.|Roblox-Sprache automatisch verwenden.|Использовать язык Roblox автоматически.|自动使用 Roblox 语言。|Roblox の言語を自動で使用します。
+Multiple Languages|Varios idiomas|Vários idiomas|Plusieurs langues|Più lingue|Mehrere Sprachen|Несколько языков|多语言|多言語
+Use Plak in your preferred language.|Usa Plak en tu idioma preferido.|Use o Plak no seu idioma preferido.|Utilisez Plak dans votre langue préférée.|Usa Plak nella tua lingua preferita.|Nutze Plak in deiner bevorzugten Sprache.|Используйте Plak на удобном языке.|使用您偏好的语言。|お好みの言語で Plak を使えます。
+Applied immediately|Aplicación inmediata|Aplicação imediata|Application immédiate|Applicazione immediata|Sofort angewendet|Применяется сразу|立即生效|すぐに適用
+Saved automatically|Guardado automático|Salvo automaticamente|Enregistrement automatique|Salvataggio automatico|Automatisch gespeichert|Автосохранение|自动保存|自動保存
+English fallback|Inglés como alternativa|Inglês como alternativa|Anglais par défaut|Inglese di riserva|Englisch als Ersatz|Английский по умолчанию|英语备用|英語にフォールバック
+Some texts may remain in English.|Algunos textos pueden seguir en inglés.|Alguns textos podem permanecer em inglês.|Certains textes peuvent rester en anglais.|Alcuni testi possono restare in inglese.|Einige Texte bleiben auf Englisch.|Некоторые тексты могут остаться на английском.|部分文本可能仍为英语。|一部のテキストは英語のままです。
+Current language|Idioma actual|Idioma atual|Langue actuelle|Lingua attuale|Aktuelle Sprache|Текущий язык|当前语言|現在の言語
+Enter your key to unlock Plak.|Introduce tu clave para desbloquear Plak.|Insira sua chave para desbloquear o Plak.|Entrez votre clé pour déverrouiller Plak.|Inserisci la chiave per sbloccare Plak.|Gib deinen Schlüssel ein, um Plak zu öffnen.|Введите ключ для доступа к Plak.|输入密钥以解锁 Plak。|キーを入力して Plak を解除します。
+Insert Key|Introducir clave|Inserir chave|Saisir la clé|Inserisci chiave|Schlüssel eingeben|Ввести ключ|输入密钥|キーを入力
+Enter your key...|Introduce tu clave...|Insira sua chave...|Entrez votre clé...|Inserisci la chiave...|Schlüssel eingeben...|Введите ключ...|输入密钥...|キーを入力...
+Remember Me|Recordarme|Lembrar de mim|Se souvenir de moi|Ricordami|Angemeldet bleiben|Запомнить меня|记住我|ログインを記憶
+Save your key for next time.|Guarda tu clave para la próxima vez.|Salve sua chave para a próxima vez.|Enregistrez votre clé pour la prochaine fois.|Salva la chiave per la prossima volta.|Speichere den Schlüssel für das nächste Mal.|Сохранить ключ для следующего запуска.|保存密钥供下次使用。|次回のためにキーを保存します。
+Validate Key|Validar clave|Validar chave|Valider la clé|Convalida chiave|Schlüssel prüfen|Проверить ключ|验证密钥|キーを認証
+Get Key|Obtener clave|Obter chave|Obtenir une clé|Ottieni chiave|Schlüssel erhalten|Получить ключ|获取密钥|キーを取得
+Validating...|Validando...|Validando...|Validation...|Verifica...|Wird geprüft...|Проверка...|验证中...|認証中...
+Checking your key|Comprobando tu clave|Verificando sua chave|Vérification de votre clé|Verifica della chiave|Schlüssel wird geprüft|Проверка ключа|正在检查密钥|キーを確認しています
+Still validating...|Aún validando...|Ainda validando...|Validation en cours...|Verifica in corso...|Prüfung läuft...|Проверка продолжается...|仍在验证...|認証を続けています...
+Waiting for verification|Esperando verificación|Aguardando verificação|En attente de vérification|In attesa di verifica|Warte auf Bestätigung|Ожидание подтверждения|等待验证|確認を待っています
+Validated!|¡Validada!|Validada!|Validée !|Convalidata!|Bestätigt!|Подтверждено!|验证成功！|認証成功！
+Access granted|Acceso concedido|Acesso concedido|Accès accordé|Accesso consentito|Zugriff gewährt|Доступ разрешён|访问已授权|アクセス許可
+Access Granted|Acceso concedido|Acesso concedido|Accès accordé|Accesso consentito|Zugriff gewährt|Доступ разрешён|访问已授权|アクセス許可
+Invalid Key|Clave inválida|Chave inválida|Clé invalide|Chiave non valida|Ungültiger Schlüssel|Неверный ключ|密钥无效|無効なキー
+Verification unsuccessful|Verificación fallida|Falha na verificação|Échec de la vérification|Verifica non riuscita|Prüfung fehlgeschlagen|Проверка не пройдена|验证失败|認証失敗
+Validation Failed|Error de validación|Falha na validação|Échec de validation|Convalida fallita|Prüfung fehlgeschlagen|Ошибка проверки|验证失败|認証失敗
+Key Expired|Clave vencida|Chave expirada|Clé expirée|Chiave scaduta|Schlüssel abgelaufen|Ключ истёк|密钥已过期|キーの期限切れ
+Connection Error|Error de conexión|Erro de conexão|Erreur de connexion|Errore di connessione|Verbindungsfehler|Ошибка соединения|连接错误|接続エラー
+Rate Limited|Límite de solicitudes|Limite de solicitações|Limite de requêtes|Limite richieste|Anfragelimit|Лимит запросов|请求受限|リクエスト制限
+Clear Saved Key|Borrar clave guardada|Apagar chave salva|Effacer la clé|Elimina chiave salvata|Schlüssel löschen|Удалить ключ|清除已保存密钥|保存済みキーを削除
+Refresh|Actualizar|Atualizar|Actualiser|Aggiorna|Aktualisieren|Обновить|刷新|更新
+Your license and account details.|Detalles de tu licencia y cuenta.|Dados da licença e da conta.|Détails de votre licence et compte.|Dettagli della licenza e dell'account.|Lizenz- und Kontodetails.|Данные лицензии и аккаунта.|许可证与账户详情。|ライセンスとアカウントの詳細。
+Plan|Plan|Plano|Offre|Piano|Tarif|Тариф|方案|プラン
+Not authenticated|Sin autenticar|Não autenticado|Non authentifié|Non autenticato|Nicht authentifiziert|Не авторизован|未认证|未認証
+Not signed in|Sin sesión|Não conectado|Non connecté|Non connesso|Nicht angemeldet|Не выполнен вход|未登录|未ログイン
+Free|Gratis|Grátis|Gratuit|Gratuito|Kostenlos|Бесплатно|免费|無料
+Active|Activo|Ativo|Actif|Attivo|Aktiv|Активен|有效|有効
+Inactive|Inactivo|Inativo|Inactif|Inattivo|Inaktiv|Неактивен|未激活|無効
+Expired|Vencido|Expirado|Expiré|Scaduto|Abgelaufen|Истёк|已过期|期限切れ
+Verified|Verificado|Verificado|Vérifié|Verificato|Bestätigt|Подтверждён|已验证|認証済み
+Unavailable|No disponible|Indisponível|Indisponible|Non disponibile|Nicht verfügbar|Недоступно|不可用|利用不可
+Not applicable|No aplica|Não se aplica|Sans objet|Non applicabile|Nicht zutreffend|Не применимо|不适用|該当なし
+Authentication and game support.|Autenticación y compatibilidad de juegos.|Autenticação e suporte a jogos.|Authentification et compatibilité des jeux.|Autenticazione e giochi supportati.|Authentifizierung und Spielunterstützung.|Авторизация и поддержка игр.|认证与游戏支持。|認証とゲーム対応状況。
+Manage saved keys and interface motion.|Gestiona claves guardadas y animaciones.|Gerencie chaves salvas e animações.|Gérez les clés et les animations.|Gestisci chiavi e animazioni.|Gespeicherte Schlüssel und Animationen verwalten.|Управление ключами и анимацией.|管理保存的密钥和动画。|保存済みキーとアニメーションを管理。
+Use an authenticated key on the next launch.|Usa una clave verificada al iniciar.|Use uma chave autenticada na próxima abertura.|Utilisez une clé validée au prochain lancement.|Usa una chiave verificata al prossimo avvio.|Beim nächsten Start einen geprüften Schlüssel nutzen.|Использовать проверенный ключ при запуске.|下次启动时使用已验证密钥。|次回起動時に認証済みキーを使用。
+Reduce Motion|Reducir movimiento|Reduzir movimento|Réduire les animations|Riduci movimento|Animationen reduzieren|Уменьшить анимацию|减少动态效果|動きを減らす
+Limit decorative transitions.|Limita las transiciones decorativas.|Limite transições decorativas.|Limitez les transitions décoratives.|Limita le transizioni decorative.|Dekorative Übergänge begrenzen.|Ограничить декоративные переходы.|限制装饰性过渡。|装飾的な切り替えを抑えます。
+Customize the look and feel of Plak.|Personaliza la apariencia de Plak.|Personalize a aparência do Plak.|Personnalisez l'apparence de Plak.|Personalizza l'aspetto di Plak.|Passe das Aussehen von Plak an.|Настройте внешний вид Plak.|自定义 Plak 外观。|Plak の外観をカスタマイズ。
+Theme|Tema|Tema|Thème|Tema|Design|Тема|主题|テーマ
+Choose a visual theme.|Elige un tema visual.|Escolha um tema visual.|Choisissez un thème.|Scegli un tema.|Wähle ein Design.|Выберите тему.|选择视觉主题。|テーマを選択します。
+Accent Color|Color de acento|Cor de destaque|Couleur d'accent|Colore di risalto|Akzentfarbe|Цвет акцента|强调色|アクセントカラー
+Set the primary interface color.|Define el color principal.|Defina a cor principal.|Définissez la couleur principale.|Imposta il colore principale.|Lege die Hauptfarbe fest.|Задайте основной цвет.|设置界面主色。|メインカラーを設定。
+UI Scale|Escala de interfaz|Escala da interface|Échelle de l'interface|Scala interfaccia|UI-Skalierung|Масштаб интерфейса|界面缩放|UI スケール
+Adjust the overall interface size.|Ajusta el tamaño de la interfaz.|Ajuste o tamanho da interface.|Ajustez la taille de l'interface.|Regola le dimensioni.|Passe die Größe an.|Измените размер интерфейса.|调整界面大小。|画面のサイズを調整。
+Limit decorative animations.|Limita animaciones decorativas.|Limite animações decorativas.|Limitez les animations décoratives.|Limita le animazioni decorative.|Dekorative Animationen begrenzen.|Ограничить декоративную анимацию.|限制装饰性动画。|装飾アニメーションを抑えます。
+Animation Speed|Velocidad de animación|Velocidade da animação|Vitesse d'animation|Velocità animazioni|Animationsgeschwindigkeit|Скорость анимации|动画速度|アニメーション速度
+Control transition speed.|Controla la velocidad de transición.|Controle a velocidade das transições.|Réglez la vitesse des transitions.|Regola la velocità delle transizioni.|Übergangsgeschwindigkeit einstellen.|Настройте скорость переходов.|控制过渡速度。|切り替え速度を調整。
+Slow|Lenta|Lenta|Lente|Lenta|Langsam|Медленно|慢|遅い
+Normal|Normal|Normal|Normale|Normale|Normal|Обычно|正常|標準
+Fast|Rápida|Rápida|Rapide|Veloce|Schnell|Быстро|快|速い
+Very Fast|Muy rápida|Muito rápida|Très rapide|Molto veloce|Sehr schnell|Очень быстро|很快|非常に速い
+Toggle Keybind|Atajo de visibilidad|Atalho de visibilidade|Raccourci d'affichage|Tasto di visibilità|Sichtbarkeitstaste|Клавиша видимости|显示切换键|表示切替キー
+Show or hide the Plak interface.|Muestra u oculta la interfaz de Plak.|Mostre ou oculte a interface do Plak.|Affichez ou masquez Plak.|Mostra o nascondi Plak.|Plak ein- oder ausblenden.|Показать или скрыть Plak.|显示或隐藏 Plak。|Plak を表示・非表示。
+Press a key...|Pulsa una tecla...|Pressione uma tecla...|Appuyez sur une touche...|Premi un tasto...|Taste drücken...|Нажмите клавишу...|按下按键...|キーを押してください...
+None|Ninguno|Nenhum|Aucun|Nessuno|Keine|Нет|无|なし
+Clear|Borrar|Limpar|Effacer|Cancella|Löschen|Очистить|清除|クリア
+Live Preview|Vista previa|Prévia ao vivo|Aperçu en direct|Anteprima|Live-Vorschau|Предпросмотр|实时预览|ライブプレビュー
+Your current appearance settings.|Tu configuración visual actual.|Suas configurações visuais atuais.|Vos réglages visuels actuels.|Le impostazioni visive attuali.|Deine aktuellen Anzeigeoptionen.|Текущие настройки внешнего вида.|当前外观设置。|現在の外観設定。
+Supported Games|Juegos compatibles|Jogos compatíveis|Jeux compatibles|Giochi supportati|Unterstützte Spiele|Поддерживаемые игры|支持的游戏|対応ゲーム
+Supported Game|Juego compatible|Jogo compatível|Jeu compatible|Gioco supportato|Unterstütztes Spiel|Поддерживаемая игра|支持的游戏|対応ゲーム
+Games currently supported by Plak.|Juegos compatibles con Plak.|Jogos compatíveis com o Plak.|Jeux compatibles avec Plak.|Giochi supportati da Plak.|Spiele, die Plak unterstützt.|Игры, поддерживаемые Plak.|Plak 当前支持的游戏。|Plak が現在対応するゲーム。
+All Games|Todos los juegos|Todos os jogos|Tous les jeux|Tutti i giochi|Alle Spiele|Все игры|所有游戏|すべてのゲーム
+Recently Played|Jugados recientemente|Jogados recentemente|Joués récemment|Giocati di recente|Zuletzt gespielt|Недавние игры|最近游玩|最近のゲーム
+Your recently opened supported games.|Tus juegos compatibles recientes.|Seus jogos compatíveis recentes.|Vos jeux compatibles récents.|I tuoi giochi supportati recenti.|Deine zuletzt geöffneten Spiele.|Недавно открытые поддерживаемые игры.|最近打开的受支持游戏。|最近開いた対応ゲーム。
+Search game...|Buscar juego...|Buscar jogo...|Rechercher un jeu...|Cerca gioco...|Spiel suchen...|Поиск игры...|搜索游戏...|ゲームを検索...
+Search recent games...|Buscar juegos recientes...|Buscar jogos recentes...|Rechercher des jeux récents...|Cerca giochi recenti...|Letzte Spiele suchen...|Поиск недавних игр...|搜索最近游戏...|最近のゲームを検索...
+Most Recent|Más recientes|Mais recentes|Plus récents|Più recenti|Neueste|Самые недавние|最近打开|最近順
+Most Opened|Más abiertos|Mais abertos|Plus ouverts|Più aperti|Am häufigsten geöffnet|Часто открываемые|打开次数最多|起動回数順
+Clear History|Borrar historial|Limpar histórico|Effacer l'historique|Cancella cronologia|Verlauf löschen|Очистить историю|清除历史|履歴を削除
+Copy Link|Copiar enlace|Copiar link|Copier le lien|Copia link|Link kopieren|Копировать ссылку|复制链接|リンクをコピー
+Loading games…|Cargando juegos…|Carregando jogos…|Chargement des jeux…|Caricamento giochi…|Spiele werden geladen…|Загрузка игр…|正在加载游戏…|ゲームを読み込み中…
+Retry Catalog|Reintentar catálogo|Tentar catálogo novamente|Réessayer le catalogue|Riprova catalogo|Katalog erneut laden|Повторить загрузку|重试目录|カタログを再試行
+No recent games yet|Sin juegos recientes|Nenhum jogo recente|Aucun jeu récent|Nessun gioco recente|Keine letzten Spiele|Нет недавних игр|暂无最近游戏|最近のゲームはありません
+No matching games|Sin coincidencias|Nenhum jogo encontrado|Aucun jeu trouvé|Nessun risultato|Keine passenden Spiele|Игры не найдены|未找到游戏|一致するゲームなし
+About Plak|Acerca de Plak|Sobre o Plak|À propos de Plak|Informazioni su Plak|Über Plak|О Plak|关于 Plak|Plak について
+Plak Community|Comunidad Plak|Comunidade Plak|Communauté Plak|Community Plak|Plak-Community|Сообщество Plak|Plak 社区|Plak コミュニティ
+Join our Discord|Únete a nuestro Discord|Entre no nosso Discord|Rejoignez notre Discord|Unisciti al nostro Discord|Tritt unserem Discord bei|Вступайте в наш Discord|加入我们的 Discord|Discord に参加
+Lifetime Key|Clave de por vida|Chave vitalícia|Clé à vie|Chiave a vita|Lebenslanger Schlüssel|Пожизненный ключ|永久密钥|永久キー
+Monthly Key|Clave mensual|Chave mensal|Clé mensuelle|Chiave mensile|Monatsschlüssel|Месячный ключ|月度密钥|月間キー
+One-time purchase|Compra única|Compra única|Achat unique|Acquisto unico|Einmalkauf|Разовая покупка|一次性购买|買い切り
+Monthly license|Licencia mensual|Licença mensal|Licence mensuelle|Licenza mensile|Monatslizenz|Месячная лицензия|月度许可证|月間ライセンス
+Lifetime access|Acceso de por vida|Acesso vitalício|Accès à vie|Accesso a vita|Lebenslanger Zugang|Пожизненный доступ|永久访问|永久アクセス
+Monthly access|Acceso mensual|Acesso mensal|Accès mensuel|Accesso mensile|Monatlicher Zugang|Месячный доступ|月度访问|月間アクセス
+Continue|Continuar|Continuar|Continuer|Continua|Weiter|Продолжить|继续|続行
+Close|Cerrar|Fechar|Fermer|Chiudi|Schließen|Закрыть|关闭|閉じる
+Loading|Cargando|Carregando|Chargement|Caricamento|Lädt|Загрузка|加载中|読み込み中
+Not confirmed|Sin confirmar|Não confirmado|Non confirmé|Non confermato|Nicht bestätigt|Не подтверждено|未确认|未確認
+Just now|Ahora mismo|Agora mesmo|À l'instant|Proprio ora|Gerade eben|Только что|刚刚|たった今
+English|Inglés|Inglês|Anglais|Inglese|Englisch|Английский|英语|英語
+Spanish|Español|Espanhol|Espagnol|Spagnolo|Spanisch|Испанский|西班牙语|スペイン語
+Portuguese (BR)|Portugués (BR)|Português (BR)|Portugais (BR)|Portoghese (BR)|Portugiesisch (BR)|Португальский (BR)|葡萄牙语（巴西）|ポルトガル語（ブラジル）
+French|Francés|Francês|Français|Francese|Französisch|Французский|法语|フランス語
+Italian|Italiano|Italiano|Italien|Italiano|Italienisch|Итальянский|意大利语|イタリア語
+German|Alemán|Alemão|Allemand|Tedesco|Deutsch|Немецкий|德语|ドイツ語
+Russian|Ruso|Russo|Russe|Russo|Russisch|Русский|俄语|ロシア語
+Chinese (Simplified)|Chino simplificado|Chinês simplificado|Chinois simplifié|Cinese semplificato|Chinesisch (vereinfacht)|Китайский (упр.)|简体中文|簡体字中国語
+Japanese|Japonés|Japonês|Japonais|Giapponese|Japanisch|Японский|日语|日本語
+]==], "[^\n]+") do
+    local columns=string.split(line,"|")
+    View.dictionary[columns[1]]=columns
+end
+View.localized = setmetatable({}, {__mode="k"})
+function View.detectLanguage()
+    local ok, locale=pcall(function() return Services.Locale.RobloxLocaleId end)
+    if not ok or type(locale)~="string" or locale=="" then
+        ok,locale=pcall(function() return Services.Locale.SystemLocaleId end)
+    end
+    local code=ok and type(locale)=="string" and locale:lower():match("^%a%a") or "en"
+    return View.languages[code] and code or "en"
+end
+function View.translate(value)
+    if type(value)~="string" or Settings.language=="en" then return value end
+    local entry=View.dictionary[value]
+    if not entry then return value end
+    for i,code in ipairs(View.languageOrder) do
+        if code==Settings.language then return entry[i] or value end
+    end
+    return value
+end
+function View.localizeProperty(obj, prop)
+    local records=View.localized[obj]
+    if not records then records={}; View.localized[obj]=records end
+    local record={source=obj[prop], rendered=obj[prop]}
+    records[prop]=record
+    local function refresh()
+        local current=obj[prop]
+        if current~=record.rendered then record.source=current end
+        local translated=View.translate(record.source)
+        record.rendered=translated
+        if current~=translated then obj[prop]=translated end
+    end
+    -- The signal is owned by its instance; no per-frame translation scan.
+    obj:GetPropertyChangedSignal(prop):Connect(refresh)
+    refresh()
+end
+function View.refreshLanguage()
+    for obj,records in pairs(View.localized) do
+        if obj.Parent then
+            for prop,record in pairs(records) do
+                local current=obj[prop]
+                if current~=record.rendered then record.source=current end
+                record.rendered=View.translate(record.source)
+                if current~=record.rendered then obj[prop]=record.rendered end
+            end
+        end
+    end
+    if UI.gui then UI.gui:SetAttribute("Language",Settings.language) end
+end
 function U.make(class, parent, name, props)
     local obj = Instance.new(class)
     obj.Name = name
@@ -375,6 +554,11 @@ function U.make(class, parent, name, props)
         end
     end
     obj.Parent = parent
+    if obj:IsA("TextLabel") and name ~= "GameName" and name ~= "KeyMask" and name ~= "NativeLanguage" and name ~= "Invite" then
+        View.localizeProperty(obj,"Text")
+    elseif obj:IsA("TextBox") then
+        View.localizeProperty(obj,"PlaceholderText")
+    end
     return obj
 end
 function U.place(obj, x, y, width, height)
@@ -746,7 +930,8 @@ function U.action(parent, text, name, primary, callback, scope)
     function btn:setText(value)
         self.label.Text = value
         root:SetAttribute("ActionLabel", value)
-        local width = math.ceil((utf8.len(value) or #value) * self.label.TextSize * 0.61) + 26
+        local shown = View.translate(value)
+        local width = math.ceil((utf8.len(shown) or #shown) * self.label.TextSize * 0.61) + 26
         self.content.Size = O(width, 22)
         U.place(self.icon, 0, 3, 15, 15)
         U.place(self.label, 25, 0, width - 24, 22)
@@ -780,11 +965,12 @@ local Strips = {
     Status = { "Key", "Account", "Status" },
     Games = { "Key", "Account", "About", "Games" },
     About = { "Key", "Account", "About" },
-    Settings = { "Settings", "Appearance" },
-    Appearance = { "Settings", "Appearance" },
+    Settings = { "Settings", "Appearance", "Language" },
+    Appearance = { "Settings", "Appearance", "Language" },
+    Language = { "Settings", "Appearance", "Language" },
 }
 function View.sideFor(route)
-    return route == "Appearance" and "Settings" or SideRoutes[route] and route or "Key System"
+    return (route == "Appearance" or route == "Language") and "Settings" or SideRoutes[route] and route or "Key System"
 end
 function View.requireIdle()
     return State.alive and State.activity == "Idle" and not State.modal
@@ -831,7 +1017,7 @@ function View.shell(parent)
     UI.dragBar = U.make("Frame", UI.header, "DragRegion", { Active = true, Size = S(1, 1) })
     UI.strip = U.make("Frame", UI.header, "SubTabs", { Size = S(1, 1), ZIndex = 2 })
     UI.stripLine = U.fill(UI.strip, "ActiveIndicator", Theme.coral, { ZIndex = 3, Size = O(0, 2) })
-    for _, route in ipairs({ "Key", "Account", "Status", "Games", "About", "Settings", "Appearance" }) do
+    for _, route in ipairs({ "Key", "Account", "Status", "Games", "About", "Settings", "Appearance", "Language" }) do
         local tab = U.button(UI.strip, route, function()
             View.go(route)
         end)
@@ -942,7 +1128,7 @@ function View.strip(animate)
     end
     local compact = g.compact
     local x, gap, row = compact and 10 or 64, compact and 5 or 18, g.header
-    local desired = { Key = 88, Account = 100, Status = 88, Games = 93, About = 92, Settings = 108, Appearance = 138 }
+    local desired = { Key = 88, Account = 100, Status = 88, Games = 93, About = 92, Settings = 108, Appearance = 138, Language = 110 }
     local available = math.max(1, g.viewW - x - (g.drawer and 10 or g.hit + 12))
     local widthSum = 0
     for _, name in ipairs(strip) do
@@ -1570,9 +1756,8 @@ function Prefs.load()
         if type(data.CommunityDismissed) == "boolean" then
             Settings.communityDismissed = data.CommunityDismissed
         end
-        if type(data.Language) == "string" then
-            Settings.language = U.text(data.Language, 12, "en")
-        end
+        if type(data.Language) == "string" and View.languages[data.Language] then Settings.language = data.Language end
+        Settings.autoLanguage = data.AutoLanguage == true
         Prefs.note = "Preferences restored from this device."
     end)
 end
@@ -1602,6 +1787,7 @@ function Prefs.save()
                 Services.Http:JSONEncode({
                     Version = 1,
                     Language = Settings.language,
+                    AutoLanguage = Settings.autoLanguage,
                     UIScale = Settings.scale,
                     Theme = Settings.theme,
                     Accent = Settings.accent,
@@ -1966,6 +2152,161 @@ function View.layoutAppearance(g)
     end
     U.place(a.summary,12,213,previewW-24,26)
     View.fitScroll(a.page,math.max(y+panelH,py+244)+12)
+end
+
+-- Language: selectable native-language cards and a responsive information panel.
+function View.setLanguage(code, automatic)
+    if not View.languages[code] then return false end
+    Settings.language, Settings.autoLanguage = code, automatic == true
+    View.refreshLanguage()
+    Prefs.changed(false)
+    View.paint()
+    View.layout(false)
+    View.refreshLanguage()
+    return true
+end
+function View.buildLanguage()
+    local l={page=UI.routes.Language,cards={}}
+    UI.language=l
+    l.heading=View.heading(l.page,"info","Language","Change the interface language of Plak.")
+    l.panel=U.fill(l.page,"Languages",Theme.surface)
+    U.corner(l.panel,10); U.border(l.panel,Theme.border,0.20)
+    l.title=U.label(l.panel,"Title","Language",16,Theme.ink,"bold")
+    l.info=U.label(l.panel,"Description","Change the interface language of Plak.",11,Theme.secondary)
+    local flagColors={en={C(184,41,58),C(245,245,246),C(42,66,133)},es={C(185,35,49),C(247,198,58),C(185,35,49)},pt={C(30,145,75),C(244,206,53),C(37,83,158)},fr={C(34,66,160),C(245,245,246),C(220,48,63)},it={C(35,153,90),C(245,245,246),C(214,54,63)},de={C(25,25,28),C(202,39,47),C(244,193,52)},ru={C(245,245,246),C(46,83,174),C(207,47,53)},zh={C(220,42,47),C(247,208,55)},ja={C(245,245,246),C(196,34,62)}}
+    local function flag(parent,code)
+        local c=flagColors[code]
+        local root=U.fill(parent,"Flag",c[1])
+        root:SetAttribute("FixedPalette",true)
+        root.ClipsDescendants=true; U.corner(root,4)
+        local function part(name,color,pos,size,round)
+            local p=U.fill(root,name,color,{Position=pos,Size=size})
+            p:SetAttribute("FixedPalette",true)
+            if round then U.corner(p,round) end
+            return p
+        end
+        if code=="en" then
+            for i=0,5 do part("Stripe",c[2],S(0,(i*2+1)/13),S(1,1/13)) end
+            part("Canton",c[3],S(0,0),S(.46,.54))
+        elseif code=="fr" or code=="it" then
+            for i=2,3 do part("Band",c[i],S((i-1)/3,0),S(1/3,1)) end
+        elseif code=="pt" then
+            local diamond=part("Diamond",c[2],S(.5,.5),S(.48,.67)); diamond.AnchorPoint=V(.5,.5); diamond.Rotation=45
+            local dot=part("Disc",c[3],S(.33,.26),S(.34,.48),20)
+        elseif code=="zh" then
+            local star=U.middle(root,"NativeLanguage","★",15,c[2],"bold"); star.Position=S(.05,.04);star.Size=S(.44,.62);star:SetAttribute("FixedPalette",true)
+        elseif code=="ja" then
+            part("Disc",c[2],S(.32,.23),S(.36,.54),20)
+        elseif code=="es" then
+            part("Band",c[2],S(0,.25),S(1,.5))
+        else
+            for i=2,3 do part("Band",c[i],S(0,(i-1)/3),S(1,1/3)) end
+        end
+        return root
+    end
+    for _, code in ipairs(View.languageOrder) do
+        local info=View.languages[code]
+        local b=View.bindBusy(U.button(l.panel,"Language_"..code,function() View.setLanguage(code,false) end))
+        b.root.BackgroundTransparency=0; U.corner(b.root,8)
+        local edge=U.border(b.root,Theme.border,0.15)
+        local emblem=flag(b.root,code)
+        local native=U.label(b.root,"NativeLanguage",info[1],13,Theme.ink,"bold")
+        native.FontFace=Font.fromEnum(Enum.Font.GothamMedium)
+        local subtitle=U.label(b.root,"LanguageName",info[2],10,Theme.secondary)
+        subtitle.FontFace=Font.fromEnum(Enum.Font.Gotham)
+        local check=U.centerIcon(b.root,"check",13,Theme.black)
+        check.AnchorPoint=V(0,0)
+        local indicator=U.fill(b.root,"Selected",Theme.coral)
+        U.corner(indicator,20)
+        check.Parent=indicator;check.AnchorPoint=V(.5,.5);check.Position=S(.5,.5)
+        function b:paint()
+            local selected=Settings.language==code
+            self.root.BackgroundColor3=selected and Theme.darkCoral or self.hover and Theme.hover or Theme.field
+            edge.Color=selected and Theme.coral or Theme.border
+            edge.Thickness=selected and 1.6 or 1
+            indicator.BackgroundColor3=Theme.coral
+            indicator.Visible=selected
+        end
+        l.cards[#l.cards+1]={button=b,flag=emblem,native=native,subtitle=subtitle,indicator=indicator}
+    end
+    l.autoPanel=U.fill(l.page,"AutoLanguage",Theme.surface)
+    U.corner(l.autoPanel,9); U.border(l.autoPanel,Theme.border,0.25)
+    l.auto=View.bindBusy(View.check(l.autoPanel,"Auto-detect Language","Use your Roblox language automatically.",function()
+        local automatic=not Settings.autoLanguage
+        View.setLanguage(automatic and View.detectLanguage() or Settings.language,automatic)
+    end))
+    l.note=U.fill(l.page,"LanguageNotice",Theme.surface)
+    U.corner(l.note,8); U.border(l.note,Theme.accent,0.65)
+    l.noteIcon=U.icon(l.note,"info",19,Theme.accent)
+    l.noteTitle=U.label(l.note,"Title","Applied immediately",13,Theme.ink,"bold")
+    l.noteBody=U.label(l.note,"Description","Some texts may remain in English.",11,Theme.secondary);l.noteBody.TextWrapped=true
+    l.preview=U.fill(l.page,"LanguagePreview",Theme.surface)
+    U.corner(l.preview,10);U.border(l.preview,Theme.accent,0.55)
+    l.tile=U.fill(l.preview,"LanguageTile",Theme.darkCoral); U.corner(l.tile,12);U.border(l.tile,Theme.accent,0.32)
+    l.glyph=U.middle(l.tile,"NativeLanguage","A / 文",24,Theme.coral,"bold");l.glyph.FontFace=Font.fromEnum(Enum.Font.GothamBold);l.glyph.Size=S(1,1)
+    l.previewTitle=U.middle(l.preview,"Title","Multiple Languages",16,Theme.ink,"bold")
+    l.previewBody=U.middle(l.preview,"Description","Use Plak in your preferred language.",11,Theme.secondary);l.previewBody.TextWrapped=true
+    l.features={}
+    for _,text in ipairs({"Applied immediately","Saved automatically","English fallback"}) do
+        local row=U.make("Frame",l.preview,"Benefit")
+        local icon=U.icon(row,"check",14,Theme.coral)
+        local label=U.label(row,"Text",text,11,Theme.ink)
+        l.features[#l.features+1]={row=row,icon=icon,label=label}
+    end
+    l.current=U.middle(l.preview,"NativeLanguage","",12,Theme.coral,"bold")
+    l.current.FontFace=Font.fromEnum(Enum.Font.GothamMedium)
+end
+function View.paintLanguage()
+    local l=UI.language
+    if not l or not State.alive then return end
+    for _,card in ipairs(l.cards) do card.button:paint() end
+    l.auto.checked=Settings.autoLanguage
+    l.auto:paint()
+    l.current.Text=View.languages[Settings.language][1]
+end
+function View.layoutLanguage(g)
+    local l=UI.language
+    if not l then return end
+    local pad=g.compact and 12 or 20
+    local width=math.max(1,g.viewW-pad*2)
+    local stacked=width<580
+    local mainW=stacked and width or math.floor(width*.65)
+    local sideW=stacked and width or width-mainW-10
+    local y=8
+    View.placeHeading(l.heading,pad,y,width,g.compact,true); y+=76
+    local cols=mainW>=365 and 3 or mainW>=225 and 2 or 1
+    local gap=6
+    local cellW=math.max(1,math.floor((mainW-20-(cols-1)*gap)/cols))
+    local cellH=g.touch and 64 or 57
+    local panelH=58+math.ceil(#l.cards/cols)*(cellH+gap)+6
+    U.place(l.panel,pad,y,mainW,panelH)
+    U.place(l.title,10,8,mainW-20,20);U.place(l.info,10,29,mainW-20,19)
+    for i,c in ipairs(l.cards) do
+        local col=(i-1)%cols;local row=math.floor((i-1)/cols)
+        U.place(c.button.root,10+col*(cellW+gap),54+row*(cellH+gap),cellW,cellH)
+        local fw=cellW<120 and 24 or 32
+        U.place(c.flag,7,math.floor((cellH-fw*.65)/2),fw,math.floor(fw*.65))
+        local tx=fw+13
+        U.place(c.native,tx,8,math.max(1,cellW-tx-5),21)
+        U.place(c.subtitle,tx,29,math.max(1,cellW-tx-5),16)
+        U.place(c.indicator,cellW-17,cellH-17,13,13)
+    end
+    local ay=y+panelH+9
+    U.place(l.autoPanel,pad,ay,mainW,66)
+    U.place(l.auto.root,10,7,mainW-20,52);l.auto:layout(mainW-20,52,true)
+    local ny=ay+75
+    U.place(l.note,pad,ny,mainW,66)
+    U.place(l.noteIcon,10,12,19,19); U.place(l.noteTitle,38,7,mainW-46,20); U.place(l.noteBody,38,28,mainW-46,31)
+    local py=stacked and ny+75 or y
+    U.place(l.preview,stacked and pad or pad+mainW+10,py,sideW,257)
+    U.place(l.tile,(sideW-68)/2,12,68,55)
+    U.place(l.previewTitle,5,73,sideW-10,23)
+    U.place(l.previewBody,9,100,sideW-18,36)
+    for i,f in ipairs(l.features) do
+        U.place(f.row,12,141+(i-1)*23,sideW-24,22);U.place(f.icon,0,4,14,14);U.place(f.label,21,0,math.max(1,sideW-45),22)
+    end
+    U.place(l.current,8,219,sideW-16,25)
+    View.fitScroll(l.page,math.max(ny+66,py+257)+12)
 end
 
 -- Informational catalog. GameId in Games.json is the *place* identifier.
@@ -2473,7 +2814,7 @@ function View.buildGames()
     g.clear = View.bindBusy(U.action(g.page, "Clear History", "x", false, Catalog.clearHistory), function() return next(Catalog.history) ~= nil or Catalog.historyReadFailed == true end)
     for _, action in ipairs({g.all, g.recent, g.sort, g.clear}) do
         action.label.TextSize = 11
-        action:setText(action.label.Text)
+        action:setText(action.root:GetAttribute("ActionLabel"))
     end
     g.list = U.scroll(g.page, "GamesList")
     g.list.ScrollBarImageTransparency = 1
@@ -3612,6 +3953,7 @@ function View.layout(reveal, animateNav)
     View.layoutAbout(g)
     View.layoutSettings(g)
     View.layoutAppearance(g)
+    View.layoutLanguage(g)
     View.layoutGames(g)
     FX.layout()
     if reveal and touch and Services.Input.OnScreenKeyboardVisible then
@@ -3672,6 +4014,7 @@ function View.paint()
     UI.settings.motion.checked = Settings.reduced
     UI.settings.motion:paint()
     View.paintAppearance()
+    View.paintLanguage()
     UI.settings.note.Text = Prefs.note
         or (
             canRemember and "Keys are saved only by the Plak loader after verification."
@@ -4432,6 +4775,7 @@ local function initialize()
         end
     end
     Prefs.load()
+    if Settings.autoLanguage then Settings.language = View.detectLanguage() end
     View.applyPalette()
     Catalog.loadHistory()
     Env[OWNER] = Loader
@@ -4443,6 +4787,7 @@ local function initialize()
     View.buildAbout()
     View.buildSettings()
     View.buildAppearance()
+    View.buildLanguage()
     FX.build()
     View.bindInput()
     local dispose = U.make("BindableEvent", UI.gui, "PlakDispose")
@@ -4463,6 +4808,7 @@ local function initialize()
     UI.gui.Enabled = true
     UI.gui:SetAttribute("Theme", Settings.theme)
     UI.gui:SetAttribute("ThemeRevision", View.themeRevision)
+    View.refreshLanguage()
     Catalog.fetch()
 end
 local ok = pcall(initialize)
