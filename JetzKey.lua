@@ -1674,7 +1674,8 @@ function Catalog.saveHistory()
         return write(path, raw) ~= false and read(path) == raw
     end)
     local success = ok and saved == true
-    Catalog.historyNote = success and nil or "Could not save history on this device."
+    Catalog.historyNote = nil
+    if not success then Catalog.historyNote = "Could not save history on this device." end
     return success
 end
 function Catalog.recordAccess()
@@ -1973,7 +1974,8 @@ function Catalog.placeRow(row, index)
     local recent = Catalog.mode == "recent"
     local art = math.floor(w * (recent and 0.27 or (State.geometry.compact and 0.42 or 0.477)))
     local labelX = art + (recent and 14 or (State.geometry.compact and 25 or 33))
-    local actionWidth = recent and 106 or 0
+    local narrow = w < 315
+    local actionWidth = recent and (narrow and 0 or 106) or 0
     U.place(row.root, 2, 3 + (index - 1) * (h + g.gap), w - 2, h)
     U.place(row.art, 2, 2, art, h - 4)
     row.div.Visible = not recent
@@ -1981,9 +1983,10 @@ function Catalog.placeRow(row, index)
     local textW = math.max(12, w - labelX - actionWidth - 12)
     U.place(row.label, labelX, recent and h - 23 or 9, textW, 17)
     row.title.TextSize = State.geometry.compact and 13 or 17
-    U.place(row.title, labelX, recent and 4 or 24, textW, recent and h - 29 or h - 28)
+    U.place(row.title, labelX, recent and 4 or 24, textW, recent and h - (narrow and 60 or 29) or h - 28)
     row.copy.root.Visible = recent
-    U.place(row.copy.root, w - 108, math.floor((h - 38) / 2), 98, 38)
+    U.place(row.copy.root, narrow and labelX or w - 108, narrow and h - 36 or math.floor((h - 38) / 2), narrow and math.min(98, textW) or 98, narrow and 31 or 38)
+    if recent and narrow then U.place(row.label, labelX, h - 55, textW, 17) end
     row.copy:enable(recent and View.requireIdle() and row.item ~= nil)
     local history = recent and row.item and Catalog.history[row.item.place]
     row.label.Text = history and ("Opened " .. Catalog.relativeTime(history.time) .. " · " .. tostring(history.count) .. "x") or "Supported Game"
@@ -2132,14 +2135,15 @@ function View.layoutGames(geometry)
     local tiny = geometry.viewH < 177
     g.heading.root.Visible = not tiny
     View.placeHeading(g.heading, pad, tight and 0 or 1, width, geometry.compact, tight)
-    local searchY = tiny and 4 or tight and 81 or 103
     local h = math.max(33, geometry.touch and geometry.hit or 0)
     local recent = Catalog.mode == "recent"
+    local hideHeading = tiny or (recent and geometry.viewH < 310)
+    g.heading.root.Visible = not hideHeading
     g.heading.title.Text = recent and "Recently Played" or "Supported Games"
     g.heading.detail.Text = recent and (Catalog.historyNote or "Your recently opened supported games.") or "Games currently supported by Plak."
     g.search.box.PlaceholderText = recent and "Search recent games..." or "Search game..."
     -- Keep mode controls reachable even on short landscape displays.
-    local top = tiny and 4 or tight and 70 or 103
+    local top = hideHeading and 4 or tight and 81 or 103
     local gap = 6
     local half = math.floor((width - gap) / 2)
     U.place(g.all.root, pad, top, half, h)
@@ -2158,7 +2162,7 @@ function View.layoutGames(geometry)
     U.place(g.search.root, pad + 3, searchTop, width - 9, h)
     local listY = searchTop + h + 8
     local listH = math.max(10, geometry.viewH - listY - 11)
-    g.width, g.height, g.rowHeight, g.gap = width, listH, geometry.compact and 66 or 64, 9
+    g.width, g.height, g.rowHeight, g.gap = width, listH, recent and (width < 324 and 106 or 72) or (geometry.compact and 66 or 64), 9
     U.place(g.list, pad, listY, width, listH)
     U.place(g.track, geometry.viewW - pad + 4, listY, 4, listH)
     U.place(g.empty, pad + 2, listY + 2, width - 9, math.min(140, math.max(listH - 4, 96)))
