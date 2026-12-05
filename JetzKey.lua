@@ -37,6 +37,9 @@ local Settings = {
     remember = true,
     reduced = false,
     scale = 1,
+    theme = "JetZ Dark",
+    accent = "Coral",
+    speed = 1,
     language = "en",
     behavior = "destroy",
     toggle = Enum.KeyCode.RightShift,
@@ -79,6 +82,58 @@ local Theme = {
     amber = C(222, 178, 108),
     black = C(11, 10, 13),
 }
+-- Palette values are shared by every page; success/error colors remain semantic.
+View.baseTheme = table.clone(Theme)
+View.palettes = {
+    ["JetZ Dark"] = {},
+    Midnight = { bg=C(12,18,29), sidebar=C(14,22,35), selected=C(24,35,53), surface=C(17,25,39), field=C(23,33,48), raised=C(29,40,57), hover=C(35,47,65), pressed=C(42,54,72), border=C(52,65,85), divider=C(30,42,60) },
+    OLED = { bg=C(0,0,0), sidebar=C(5,5,7), selected=C(17,17,21), surface=C(9,9,12), field=C(14,14,17), raised=C(20,20,24), hover=C(27,27,32), pressed=C(34,34,40), border=C(44,44,50), divider=C(24,24,28) },
+}
+View.accents = {
+    {"Coral",C(240,110,117)}, {"Pink",C(239,95,164)}, {"Purple",C(170,132,240)},
+    {"Blue",C(95,161,245)}, {"Cyan",C(68,205,225)}, {"Green",C(101,208,133)}, {"Gold",C(245,185,81)},
+}
+function View.palette()
+    local nextTheme = table.clone(View.baseTheme)
+    for k,v in pairs(View.palettes[Settings.theme] or {}) do nextTheme[k] = v end
+    local accent = View.accents[1][2]
+    for _, item in ipairs(View.accents) do
+        if item[1] == Settings.accent then accent = item[2] break end
+    end
+    nextTheme.coral = accent
+    nextTheme.accent = Settings.accent == "Coral" and View.baseTheme.accent or accent:Lerp(nextTheme.bg, 0.13)
+    nextTheme.darkCoral = Settings.accent == "Coral" and View.baseTheme.darkCoral or nextTheme.bg:Lerp(accent, 0.17)
+    return nextTheme
+end
+function View.applyPalette()
+    local nextTheme, old = View.palette(), table.clone(Theme)
+    for k,v in pairs(nextTheme) do Theme[k] = v end
+    if not UI.gui then return end
+    -- Recolor existing semantic surfaces without rebuilding routes or touching auth.
+    local map = {}
+    for k,v in pairs(old) do
+        if v ~= nextTheme[k] then map[v] = nextTheme[k] end
+    end
+    local function recolor(root)
+        for _, obj in ipairs(root:GetDescendants()) do
+            if not obj:GetAttribute("FixedPalette") then
+                local properties = {}
+                if obj:IsA("GuiObject") then properties[#properties+1] = "BackgroundColor3" end
+                if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then properties[#properties+1] = "TextColor3" end
+                if obj:IsA("TextBox") then properties[#properties+1] = "PlaceholderColor3" end
+                if obj:IsA("ScrollingFrame") then properties[#properties+1] = "ScrollBarImageColor3" end
+                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then properties[#properties+1] = "ImageColor3" end
+                if obj:IsA("UIStroke") then properties[#properties+1] = "Color" end
+                for _, prop in ipairs(properties) do
+                    local value = map[obj[prop]]
+                    if value then obj[prop] = value end
+                end
+            end
+        end
+    end
+    recolor(UI.gui)
+    if UI.focus then recolor(UI.focus) end
+end
 local Regular = Font.fromEnum(Enum.Font.RobotoMono)
 local FontFace = {
     normal = Regular,
@@ -319,7 +374,7 @@ function U.tween(scope, slot, obj, seconds, goals, style, direction, repeats)
     end
     local animation = Services.Tween:Create(
         obj,
-        TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out, repeats or 0),
+        TweenInfo.new(seconds / Settings.speed, style or Enum.EasingStyle.Quad, direction or Enum.EasingDirection.Out, repeats or 0),
         goals
     )
     local conn
@@ -638,8 +693,8 @@ function U.action(parent, text, name, primary, callback, scope)
     function btn:paint()
         local enabled = self.enabled
         local ink = not enabled and Theme.disabled or primary and Theme.black or Theme.ink
-        local fill = not enabled and (primary and C(65, 37, 42) or Theme.surface)
-            or primary and (self.down and C(215, 91, 102) or self.hover and C(250, 126, 132) or Theme.coral)
+        local fill = not enabled and (primary and Theme.bg:Lerp(Theme.coral, 0.24) or Theme.surface)
+            or primary and (self.down and Theme.coral:Lerp(Theme.bg, 0.14) or self.hover and Theme.coral:Lerp(Theme.ink, 0.14) or Theme.coral)
             or self.down and Theme.pressed
             or self.hover and Theme.hover
             or Theme.field
@@ -663,10 +718,11 @@ local Strips = {
     Status = { "Key", "Account", "Status" },
     Games = { "Key", "Account", "About", "Games" },
     About = { "Key", "Account", "About" },
-    Settings = { "Settings" },
+    Settings = { "Settings", "Appearance" },
+    Appearance = { "Settings", "Appearance" },
 }
 function View.sideFor(route)
-    return SideRoutes[route] and route or "Key System"
+    return route == "Appearance" and "Settings" or SideRoutes[route] and route or "Key System"
 end
 function View.requireIdle()
     return State.alive and State.activity == "Idle" and not State.modal
@@ -713,7 +769,7 @@ function View.shell(parent)
     UI.dragBar = U.make("Frame", UI.header, "DragRegion", { Active = true, Size = S(1, 1) })
     UI.strip = U.make("Frame", UI.header, "SubTabs", { Size = S(1, 1), ZIndex = 2 })
     UI.stripLine = U.fill(UI.strip, "ActiveIndicator", Theme.coral, { ZIndex = 3, Size = O(0, 2) })
-    for _, route in ipairs({ "Key", "Account", "Status", "Games", "About", "Settings" }) do
+    for _, route in ipairs({ "Key", "Account", "Status", "Games", "About", "Settings", "Appearance" }) do
         local tab = U.button(UI.strip, route, function()
             View.go(route)
         end)
@@ -824,7 +880,7 @@ function View.strip(animate)
     end
     local compact = g.compact
     local x, gap, row = compact and 10 or 64, compact and 5 or 18, g.header
-    local desired = { Key = 88, Account = 100, Status = 88, Games = 93, About = 92, Settings = 108 }
+    local desired = { Key = 88, Account = 100, Status = 88, Games = 93, About = 92, Settings = 108, Appearance = 138 }
     local available = math.max(1, g.viewW - x - (g.drawer and 10 or g.hit + 12))
     local widthSum = 0
     for _, name in ipairs(strip) do
@@ -917,7 +973,7 @@ function View.check(parent, text, detail, handler, name)
         local on = self.checked == true
         self.mark.Visible = on
         self.square.BackgroundColor3 = not self.enabled and Theme.raised
-            or on and (self.down and Theme.accent or self.hover and C(250, 126, 132) or Theme.coral)
+            or on and (self.down and Theme.accent or self.hover and Theme.coral:Lerp(Theme.ink, 0.14) or Theme.coral)
             or self.hover and Theme.hover
             or Theme.field
         self.edge.Transparency = self.enabled and 0.17 or 0.55
@@ -1430,6 +1486,14 @@ function Prefs.load()
             return
         end
         Settings.scale = math.clamp(U.number(data.UIScale, 1), 0.85, 1.15)
+        if View.palettes[data.Theme] then Settings.theme = data.Theme end
+        for _, item in ipairs(View.accents) do if item[1] == data.Accent then Settings.accent = item[1] break end end
+        Settings.speed = math.clamp(U.number(data.AnimationSpeed, 1), 0.5, 2)
+        if data.ToggleKey == "None" then Settings.toggle = nil
+        elseif type(data.ToggleKey) == "string" then
+            local valid, key = pcall(function() return Enum.KeyCode[data.ToggleKey] end)
+            if valid and key and key ~= Enum.KeyCode.Unknown then Settings.toggle = key end
+        end
         if type(data.RememberMe) == "boolean" then
             Settings.remember = data.RememberMe
         end
@@ -1472,6 +1536,10 @@ function Prefs.save()
                     Version = 1,
                     Language = Settings.language,
                     UIScale = Settings.scale,
+                    Theme = Settings.theme,
+                    Accent = Settings.accent,
+                    AnimationSpeed = Settings.speed,
+                    ToggleKey = Settings.toggle and Settings.toggle.Name or "None",
                     RememberMe = Settings.remember,
                     ReducedMotion = Settings.reduced,
                     CommunityDismissed = Settings.communityDismissed,
@@ -1598,6 +1666,229 @@ function View.layoutSettings(g)
     U.place(t.clear.root, x, y + 16, math.min(w, 236), math.max(41, g.touch and g.hit or 0))
     U.place(t.note, x, y + 74, w, 55)
     View.fitScroll(t.page, y + 137)
+end
+
+-- Appearance: one additional Settings subtab, using live controls rather than mockups.
+function View.buildAppearance()
+    local a = { page = UI.routes.Appearance, rows = {}, swatches = {}, themes = {} }
+    UI.appearance = a
+    a.heading = View.heading(a.page, "settings", "Appearance", "Customize the look and feel of Plak.")
+    a.panel = U.fill(a.page, "AppearanceControls", Theme.surface)
+    U.corner(a.panel, 9)
+    U.border(a.panel, Theme.border, 0.24)
+    local function row(name, detail)
+        local r = { root = U.make("Frame", a.panel, name) }
+        r.title = U.label(r.root, "Title", name, 14, Theme.ink, "bold")
+        r.detail = U.label(r.root, "Description", detail, 11, Theme.secondary)
+        r.line = U.fill(r.root, "Divider", Theme.divider)
+        a.rows[#a.rows+1] = r
+        return r
+    end
+    local function changeTheme()
+        View.applyPalette()
+        Prefs.changed(false)
+        View.paint()
+        for _, tab in pairs(UI.sides) do tab:paint() end
+        View.strip(false)
+    end
+    local theme = row("Theme", "Choose a visual theme.")
+    for _, name in ipairs({"JetZ Dark","Midnight","OLED"}) do
+        local b = View.bindBusy(U.action(theme.root, name, "check", false, function()
+            Settings.theme = name
+            changeTheme()
+        end))
+        b.label.TextSize = 11
+        b:setText(name)
+        a.themes[#a.themes+1] = { name=name, button=b }
+    end
+    local accent = row("Accent Color", "Set the primary interface color.")
+    for _, item in ipairs(View.accents) do
+        local b = View.bindBusy(U.button(accent.root, item[1], function()
+            Settings.accent = item[1]
+            changeTheme()
+        end))
+        b.root.BackgroundTransparency = 0
+        b.root.BackgroundColor3 = item[2]
+        b.root:SetAttribute("FixedPalette", true)
+        U.corner(b.root, 6)
+        local edge = U.border(b.root, Theme.ink, 0.8, 1.3)
+        local check = U.centerIcon(b.root, "check", 14, Theme.black)
+        a.swatches[#a.swatches+1] = { name=item[1], button=b, edge=edge, check=check }
+    end
+    local scale = row("UI Scale", "Adjust the overall interface size.")
+    a.scaleValue = U.label(scale.root, "Value", "", 12, Theme.ink, "bold")
+    a.scaleValue.TextXAlignment = Enum.TextXAlignment.Right
+    a.scaleTrack = U.fill(scale.root, "ScaleTrack", Theme.field)
+    U.corner(a.scaleTrack, 5)
+    a.scaleFill = U.fill(a.scaleTrack, "Fill", Theme.coral)
+    U.corner(a.scaleFill, 5)
+    a.scaleThumb = U.fill(a.scaleTrack, "Thumb", Theme.ink, { AnchorPoint=V(0.5,0.5), Size=O(14,14) })
+    U.corner(a.scaleThumb, 8)
+    a.scaleHit = U.make("TextButton", scale.root, "AdjustScale", { Text="", Active=true, AutoButtonColor=false, Selectable=false })
+    -- Preview while dragging; apply the layout once at release to avoid
+    -- resizing the track under the pointer and changing the slider's mapping.
+    local function updateScale(io)
+        local x = (io.Position.X - a.scaleTrack.AbsolutePosition.X) / math.max(1,a.scaleTrack.AbsoluteSize.X)
+        a.pendingScale = math.clamp(math.floor((0.85 + 0.30 * math.clamp(x,0,1))*100+0.5)/100,0.85,1.15)
+        View.paintAppearance()
+    end
+    Life:connect(a.scaleHit.InputBegan,function(io)
+        if not View.requireIdle() or a.drag then return end
+        if io.UserInputType ~= Enum.UserInputType.MouseButton1 and io.UserInputType ~= Enum.UserInputType.Touch then return end
+        a.drag = io
+        updateScale(io)
+    end)
+    Life:connect(Services.Input.InputChanged,function(io)
+        if a.drag and (io == a.drag or (a.drag.UserInputType == Enum.UserInputType.MouseButton1 and io.UserInputType == Enum.UserInputType.MouseMovement)) then updateScale(io) end
+    end)
+    Life:connect(Services.Input.InputEnded,function(io)
+        if io ~= a.drag then return end
+        local value = a.pendingScale
+        a.drag, a.pendingScale = nil,nil
+        if value and View.requireIdle() then Loader:SetUIScale(value) end
+        View.paintAppearance()
+    end)
+    Life:connect(Services.Input.WindowFocusReleased,function()
+        a.drag,a.pendingScale=nil,nil
+        View.paintAppearance()
+    end)
+    local motion = row("Reduce Motion", "Limit decorative animations.")
+    a.motion = View.bindBusy(View.check(motion.root, "Reduce Motion", "", function() Loader:SetReducedMotion(not Settings.reduced) end))
+    local speed = row("Animation Speed", "Control transition speed.")
+    a.speed = View.bindBusy(U.action(speed.root, "Normal", "refresh", false, function()
+        Settings.speed = Settings.speed == 0.5 and 1 or Settings.speed == 1 and 1.5 or Settings.speed == 1.5 and 2 or 0.5
+        Prefs.changed(false)
+        View.paintAppearance()
+    end))
+    local bind = row("Toggle Keybind", "Show or hide the Plak interface.")
+    a.bind = View.bindBusy(U.action(bind.root, "RightShift", "settings", false, function()
+        State.captureToggle = true
+        View.paintAppearance()
+        Life:later("capture-toggle", 8, function() State.captureToggle=nil; View.paintAppearance() end)
+    end),function() return Services.Input.KeyboardEnabled end)
+    a.unbind = View.bindBusy(U.action(bind.root, "Clear", "x", false, function()
+        State.captureToggle=nil
+        Life:remove("capture-toggle")
+        Loader:SetToggleKey(nil)
+    end),function() return Settings.toggle ~= nil end)
+    a.preview = U.fill(a.page, "LivePreview", Theme.surface)
+    U.corner(a.preview,9)
+    U.border(a.preview,Theme.accent,0.55)
+    a.previewTitle=U.label(a.preview,"Title","Live Preview",15,Theme.ink,"bold")
+    a.previewDetail=U.label(a.preview,"Detail","Your current appearance settings.",11,Theme.secondary)
+    a.mock=U.fill(a.preview,"PreviewWindow",Theme.bg)
+    U.corner(a.mock,7)
+    U.border(a.mock,Theme.accent,0.35)
+    a.mockHeader=U.fill(a.mock,"Header",Theme.raised)
+    U.corner(a.mockHeader,5)
+    a.mockLogo=U.icon(a.mockHeader,"brand",16,Theme.coral)
+    a.mockTitle=U.label(a.mockHeader,"Title","Plak",13,Theme.ink,"bold")
+    a.mockSide=U.fill(a.mock,"Sidebar",Theme.sidebar)
+    a.mockMark=U.fill(a.mockSide,"Selection",Theme.darkCoral)
+    U.corner(a.mockMark,4)
+    a.mockIcon=U.centerIcon(a.mockMark,"games",13,Theme.coral)
+    a.mockRows={}
+    for i=1,3 do
+        local card=U.fill(a.mock,"PreviewCard",Theme.field)
+        U.corner(card,4)
+        local art=U.fill(card,"Artwork",Theme.selected)
+        U.corner(art,3)
+        U.centerIcon(art,"games",12,Theme.muted)
+        local title=U.fill(card,"TitleLine",Theme.secondary)
+        U.corner(title,2)
+        local sub=U.fill(card,"DetailLine",Theme.muted)
+        U.corner(sub,2)
+        local action=U.fill(card,"Action",Theme.coral)
+        U.corner(action,4)
+        U.centerIcon(action,"check",11,Theme.black)
+        a.mockRows[i]={root=card,art=art,title=title,sub=sub,action=action}
+    end
+    a.summary=U.label(a.preview,"Summary","",11,Theme.secondary)
+    a.summary.TextWrapped=true
+end
+function View.paintAppearance()
+    local a=UI.appearance
+    if not a or not State.alive then return end
+    for _, item in ipairs(a.themes) do
+        item.button:setText(item.name)
+        item.button.edge.Color=item.name==Settings.theme and Theme.coral or Theme.border
+        item.button.edge.Thickness=item.name==Settings.theme and 2 or 1
+        item.button.label.TextColor3=item.name==Settings.theme and Theme.coral or Theme.ink
+    end
+    for _, item in ipairs(a.swatches) do
+        item.check.Visible=item.name==Settings.accent
+        item.edge.Transparency=item.name==Settings.accent and 0 or 0.8
+    end
+    local scale=a.pendingScale or Settings.scale
+    local factor=math.clamp((scale-0.85)/0.30,0,1)
+    a.scaleValue.Text=tostring(math.floor(scale*100+0.5)).."%"
+    a.scaleFill.Size=S(factor,1)
+    a.scaleThumb.Position=S(factor,0.5)
+    a.motion.checked=Settings.reduced
+    a.motion:paint()
+    a.speed:setText(Settings.speed==0.5 and "Slow" or Settings.speed==1 and "Normal" or Settings.speed==1.5 and "Fast" or Settings.speed==2 and "Very Fast" or tostring(Settings.speed).."x")
+    a.bind:setText(State.captureToggle and "Press a key..." or (Settings.toggle and Settings.toggle.Name or "None"))
+    a.summary.Text=Settings.theme.." · "..Settings.accent.." · "..a.scaleValue.Text
+end
+function View.layoutAppearance(g)
+    local a=UI.appearance
+    if not a then return end
+    local pad=g.compact and 12 or 20
+    local width=math.max(1,g.viewW-pad*2)
+    local stacked=width<590
+    local panelW=stacked and width or math.floor(width*0.62)
+    local previewW=stacked and width or width-panelW-10
+    local y= g.compact and 8 or 14
+    View.placeHeading(a.heading,pad,y,width,g.compact,true)
+    y+=77
+    local rowH= g.touch and 84 or 76
+    local panelH=rowH*#a.rows+12
+    U.place(a.panel,pad,y,panelW,panelH)
+    local inner=math.max(1,panelW-20)
+    local controlH=g.touch and 32 or 30
+    for i,r in ipairs(a.rows) do
+        U.place(r.root,10,6+(i-1)*rowH,inner,rowH)
+        U.place(r.title,0,2,inner,18)
+        U.place(r.detail,0,20,inner,16)
+        U.place(r.line,0,rowH-1,inner,1)
+        r.line.Visible=i<#a.rows
+    end
+    local cy=38
+    local themeW=math.floor((inner-8)/3)
+    for i,item in ipairs(a.themes) do U.place(item.button.root,(i-1)*(themeW+4),cy,themeW,controlH) end
+    local sw=math.max(15,math.min(32,math.floor((inner-30)/7)))
+    for i,item in ipairs(a.swatches) do U.place(item.button.root,(i-1)*(sw+5),cy,sw,sw) end
+    U.place(a.scaleTrack,7,cy+11,math.max(1,inner-76),7)
+    U.place(a.scaleHit,0,cy,math.max(1,inner-62),controlH)
+    U.place(a.scaleValue,inner-57,cy,57,controlH)
+    U.place(a.motion.root,0,cy,inner,controlH)
+    a.motion:layout(inner,controlH,false)
+    a.motion.detail.Visible=false
+    U.place(a.speed.root,0,cy,math.min(inner,150),controlH)
+    local clearW=math.min(78,math.floor(inner*0.35))
+    U.place(a.bind.root,0,cy,math.max(1,inner-clearW-6),controlH)
+    U.place(a.unbind.root,inner-clearW,cy,clearW,controlH)
+    local py=stacked and y+panelH+10 or y
+    U.place(a.preview,stacked and pad or pad+panelW+10,py,previewW,244)
+    U.place(a.previewTitle,12,9,previewW-24,20)
+    U.place(a.previewDetail,12,30,previewW-24,17)
+    local mw=math.max(1,previewW-24)
+    U.place(a.mock,12,55,mw,154)
+    U.place(a.mockHeader,0,0,mw,24)
+    U.place(a.mockLogo,7,4,16,16)
+    U.place(a.mockTitle,28,0,mw-30,24)
+    U.place(a.mockSide,0,24,32,130)
+    U.place(a.mockMark,4,15,24,24)
+    for i,r in ipairs(a.mockRows) do
+        local rw=math.max(1,mw-44)
+        U.place(r.root,38,30+(i-1)*39,rw,34)
+        U.place(r.art,4,4,34,26)
+        U.place(r.title,44,7,math.max(1,rw-79),4)
+        U.place(r.sub,44,18,math.max(1,(rw-79)*0.7),3)
+        U.place(r.action,rw-26,7,21,20)
+    end
+    U.place(a.summary,12,213,previewW-24,26)
+    View.fitScroll(a.page,math.max(y+panelH,py+244)+12)
 end
 
 -- Informational catalog. GameId in Games.json is the *place* identifier.
@@ -2437,7 +2728,15 @@ function FX.build()
     local halo = U.make("Frame", f.art, "SoftHalo", { Position = O(3, 3), Size = O(58, 58) })
     U.corner(halo, 50)
     f.halo = U.border(halo, Theme.coral, 1, 11)
-    f.arc = U.make("Frame", f.art, "Spinner", { Size = S(1, 1) })
+    -- Keep the moving glyph outside the cached CanvasGroup render surface.
+    f.arc = U.make("Frame", UI.shade, "Spinner", { AnchorPoint = V(0.5, 0.5), Size = O(64,64), ZIndex = 30, Visible = false })
+    local function alignArc()
+        f.arc.Position = UDim2.new(f.panel.Position.X.Scale, f.panel.Position.X.Offset, f.panel.Position.Y.Scale, f.panel.Position.Y.Offset - f.panel.Size.Y.Offset / 2 + f.art.Position.Y.Offset + 32)
+    end
+    Life:connect(f.panel:GetPropertyChangedSignal("Position"), alignArc)
+    Life:connect(f.panel:GetPropertyChangedSignal("Size"), alignArc)
+    Life:connect(f.art:GetPropertyChangedSignal("Position"), alignArc)
+    alignArc()
     f.segments = {}
     for i = 0, 35 do
         local a = (i / 36) * math.pi * 2 - math.pi / 2
@@ -2446,7 +2745,7 @@ function FX.build()
             Rotation = math.deg(a) + 90,
         })
         U.place(segment, 32 + math.cos(a) * 27, 32 + math.sin(a) * 27, 5.5, 2.15)
-        segment.BackgroundTransparency = 1
+        segment.BackgroundTransparency = i < 25 and (1 - ((i+1)/25)^1.5) or 1
         f.segments[i + 1] = segment
         U.corner(segment, 3)
     end
@@ -2506,32 +2805,26 @@ function FX.begin()
     FX.spin()
 end
 function FX.spin()
-    local scope = FX.validation
-    if not scope or State.activity ~= "Validating" then
-        return
-    end
+    local scope, f = FX.validation, UI.validation
+    if not scope or scope.dead or State.activity ~= "Validating" then return end
     scope:remove("spinner")
-    local f = UI.validation
-    local elapsed = 0
-    local function draw(dt)
-        elapsed = (elapsed + dt) % 1.05
-        local head = elapsed / 1.05 * #f.segments
-        for i, segment in ipairs(f.segments) do
-            local distance = (head - (i - 1)) % #f.segments
-            local strength = math.max(0, 1 - distance / 25)
-            segment.BackgroundTransparency = 1 - strength ^ 1.5
-        end
-    end
-    draw(0)
-    -- Essential progress indication stays readable in reduced motion.
-    -- Animate the segments themselves rather than a rotated CanvasGroup subtree.
-    if not Settings.reduced then
-        local connection = Services.Run.RenderStepped:Connect(function(dt)
-            if not State.alive or FX.validation ~= scope or State.activity ~= "Validating" then
-                scope:remove("spinner")
-                return
-            end
-            draw(dt)
+    f.arc.Rotation = 0
+    f.arc.Visible = true
+    -- Native looping tween is not a decorative animation and must never be
+    -- disabled by Reduce Motion or animation speed preferences.
+    local ok, tween = pcall(function()
+        local t = Services.Tween:Create(f.arc, TweenInfo.new(0.95, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 360 })
+        t:Play()
+        return t
+    end)
+    if ok then
+        scope:give("spinner", function() tween:Cancel(); tween:Destroy() end)
+    else
+        local phase = 0
+        local connection = Services.Run.Heartbeat:Connect(function(dt)
+            if not State.alive or FX.validation ~= scope or State.activity ~= "Validating" then scope:remove("spinner"); return end
+            phase = (phase + dt * 360 / 0.95) % 360
+            f.arc.Rotation = phase
         end)
         scope:give("spinner", function() connection:Disconnect() end)
     end
@@ -2575,6 +2868,7 @@ function FX.closeValidation()
     end
     if UI.shade then
         UI.shade.Visible = false
+        UI.validation.arc.Visible = false
     end
 end
 
@@ -3108,7 +3402,10 @@ function Auth.validate(value, restore)
         if not State.alive or State.token ~= token then
             return
         end
+        local started = os.clock()
         local ok, result, message = pcall(callback, key)
+        local remaining = 0.40 - (os.clock() - started)
+        if remaining > 0 and State.alive and State.token == token then task.wait(remaining) end
         if not State.alive or State.token ~= token then
             return
         end
@@ -3235,6 +3532,7 @@ function View.layout(reveal, animateNav)
     View.layoutStatus(g)
     View.layoutAbout(g)
     View.layoutSettings(g)
+    View.layoutAppearance(g)
     View.layoutGames(g)
     FX.layout()
     if reveal and touch and Services.Input.OnScreenKeyboardVisible then
@@ -3294,6 +3592,7 @@ function View.paint()
     end
     UI.settings.motion.checked = Settings.reduced
     UI.settings.motion:paint()
+    View.paintAppearance()
     UI.settings.note.Text = Prefs.note
         or (
             canRemember and "Keys are saved only by the Plak loader after verification."
@@ -3359,10 +3658,18 @@ function View.bindInput()
         State.drag = nil
     end)
     Life:connect(input.InputBegan, function(io, processed)
+        if State.captureToggle and io.UserInputType == Enum.UserInputType.Keyboard then
+            State.captureToggle = nil
+            Life:remove("capture-toggle")
+            if io.KeyCode ~= Enum.KeyCode.Escape and io.KeyCode ~= Enum.KeyCode.Unknown then
+                Loader:SetToggleKey(io.KeyCode)
+            else View.paintAppearance() end
+            return
+        end
         if processed or input:GetFocusedTextBox() then
             return
         end
-        if io.KeyCode == Settings.toggle then
+        if Settings.toggle and io.KeyCode == Settings.toggle then
             if State.visible then
                 Loader:Hide()
             else
@@ -3559,8 +3866,10 @@ function Loader:SetUIScale(value)
     return self
 end
 function Loader:SetToggleKey(key)
-    if State.alive and typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode then
+    if State.alive and (key == nil or (typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode and key ~= Enum.KeyCode.Unknown)) then
         Settings.toggle = key
+        Prefs.changed(false)
+        View.paintAppearance()
     end
     return self
 end
@@ -4040,6 +4349,7 @@ local function initialize()
         end
     end
     Prefs.load()
+    View.applyPalette()
     Catalog.loadHistory()
     Env[OWNER] = Loader
     View.shell(parent)
@@ -4049,6 +4359,7 @@ local function initialize()
     View.buildGames()
     View.buildAbout()
     View.buildSettings()
+    View.buildAppearance()
     FX.build()
     View.bindInput()
     local dispose = U.make("BindableEvent", UI.gui, "PlakDispose")
