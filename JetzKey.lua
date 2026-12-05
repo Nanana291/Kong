@@ -915,6 +915,11 @@ function View.go(route, force)
     end
     View.releaseFocus()
     local old = State.route
+    if old == "Appearance" then
+        State.captureToggle = nil
+        Life:remove("capture-toggle")
+        if UI.appearance then UI.appearance.drag, UI.appearance.pendingScale = nil, nil end
+    end
     if old == "About" then
         FX.stopAbout()
     end
@@ -1486,7 +1491,7 @@ function Prefs.load()
             return
         end
         Settings.scale = math.clamp(U.number(data.UIScale, 1), 0.85, 1.15)
-        if View.palettes[data.Theme] then Settings.theme = data.Theme end
+        if type(data.Theme) == "string" and View.palettes[data.Theme] then Settings.theme = data.Theme end
         for _, item in ipairs(View.accents) do if item[1] == data.Accent then Settings.accent = item[1] break end end
         Settings.speed = math.clamp(U.number(data.AnimationSpeed, 1), 0.5, 2)
         if data.ToggleKey == "None" then Settings.toggle = nil
@@ -1777,6 +1782,8 @@ function View.buildAppearance()
     a.previewTitle=U.label(a.preview,"Title","Live Preview",15,Theme.ink,"bold")
     a.previewDetail=U.label(a.preview,"Detail","Your current appearance settings.",11,Theme.secondary)
     a.mock=U.fill(a.preview,"PreviewWindow",Theme.bg)
+    a.mock.AnchorPoint=V(0.5,0.5)
+    a.mockScale=U.make("UIScale",a.mock,"PreviewScale",{Scale=1})
     U.corner(a.mock,7)
     U.border(a.mock,Theme.accent,0.35)
     a.mockHeader=U.fill(a.mock,"Header",Theme.raised)
@@ -1828,6 +1835,7 @@ function View.paintAppearance()
     a.motion:paint()
     a.speed:setText(Settings.speed==0.5 and "Slow" or Settings.speed==1 and "Normal" or Settings.speed==1.5 and "Fast" or Settings.speed==2 and "Very Fast" or tostring(Settings.speed).."x")
     a.bind:setText(State.captureToggle and "Press a key..." or (Settings.toggle and Settings.toggle.Name or "None"))
+    a.mockScale.Scale=scale/1.15
     a.summary.Text=Settings.theme.." · "..Settings.accent.." · "..a.scaleValue.Text
 end
 function View.layoutAppearance(g)
@@ -1873,7 +1881,7 @@ function View.layoutAppearance(g)
     U.place(a.previewTitle,12,9,previewW-24,20)
     U.place(a.previewDetail,12,30,previewW-24,17)
     local mw=math.max(1,previewW-24)
-    U.place(a.mock,12,55,mw,154)
+    U.place(a.mock,previewW/2,132,mw,154)
     U.place(a.mockHeader,0,0,mw,24)
     U.place(a.mockLogo,7,4,16,16)
     U.place(a.mockTitle,28,0,mw-30,24)
@@ -2868,7 +2876,7 @@ function FX.closeValidation()
     end
     if UI.shade then
         UI.shade.Visible = false
-        UI.validation.arc.Visible = false
+        if UI.validation and UI.validation.arc then UI.validation.arc.Visible = false end
     end
 end
 
@@ -3402,10 +3410,12 @@ function Auth.validate(value, restore)
         if not State.alive or State.token ~= token then
             return
         end
-        local started = os.clock()
+        -- Give the spinner actual rendered frames on both sides of host work.
+        -- A synchronous executor call may otherwise block every frame until it returns.
+        task.wait(0.20)
+        if not State.alive or State.token ~= token then return end
         local ok, result, message = pcall(callback, key)
-        local remaining = 0.40 - (os.clock() - started)
-        if remaining > 0 and State.alive and State.token == token then task.wait(remaining) end
+        if State.alive and State.token == token then task.wait(0.25) end
         if not State.alive or State.token ~= token then
             return
         end
@@ -3658,7 +3668,7 @@ function View.bindInput()
         State.drag = nil
     end)
     Life:connect(input.InputBegan, function(io, processed)
-        if State.captureToggle and io.UserInputType == Enum.UserInputType.Keyboard then
+        if State.captureToggle and State.visible and State.route == "Appearance" and View.requireIdle() and io.UserInputType == Enum.UserInputType.Keyboard then
             State.captureToggle = nil
             Life:remove("capture-toggle")
             if io.KeyCode ~= Enum.KeyCode.Escape and io.KeyCode ~= Enum.KeyCode.Unknown then
@@ -3887,6 +3897,9 @@ function Loader:Hide()
         View.releaseFocus()
         View.setDrawer(false)
         FX.stopAbout()
+        State.captureToggle = nil
+        Life:remove("capture-toggle")
+        if UI.appearance then UI.appearance.drag, UI.appearance.pendingScale = nil, nil end
         State.visible, State.drag, Settings.keyVisible = false, nil, false
         UI.shell.Visible = false
         UI.restore.root.Visible = State.activity ~= "Completing"
@@ -3898,9 +3911,10 @@ function Loader:ShowPreferences(visible)
     if not View.requireIdle() then
         return self, false
     end
-    if visible == false and State.route == "Settings" then
+    local inSettings = View.sideFor(State.route) == "Settings"
+    if visible == false and inSettings then
         View.go(State.beforeSettings or State.sub)
-    elseif visible ~= false and State.route ~= "Settings" then
+    elseif visible ~= false and not inSettings then
         State.beforeSettings = State.route
         View.go("Settings")
     end
