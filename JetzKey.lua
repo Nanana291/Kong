@@ -489,6 +489,42 @@ German|Alemán|Alemão|Allemand|Tedesco|Deutsch|Немецкий|德语|ドイ�
 Russian|Ruso|Russo|Russe|Russo|Russisch|Русский|俄语|ロシア語
 Chinese (Simplified)|Chino simplificado|Chinês simplificado|Chinois simplifié|Cinese semplificato|Chinesisch (vereinfacht)|Китайский (упр.)|简体中文|簡体字中国語
 Japanese|Japonés|Japonês|Japonais|Giapponese|Japanisch|Японский|日语|日本語
+License Key|Clave de licencia|Chave de licença|Clé de licence|Chiave di licenza|Lizenzschlüssel|Лицензионный ключ|许可证密钥|ライセンスキー
+Key Expiration|Vencimiento de clave|Expiração da chave|Expiration de la clé|Scadenza chiave|Schlüsselablauf|Срок действия ключа|密钥有效期|キーの有効期限
+Time Remaining|Tiempo restante|Tempo restante|Temps restant|Tempo rimanente|Verbleibende Zeit|Оставшееся время|剩余时间|残り時間
+Authentication|Autenticación|Autenticação|Authentification|Autenticazione|Authentifizierung|Авторизация|认证|認証
+License validity|Validez de licencia|Validade da licença|Validité de la licence|Validità licenza|Lizenzgültigkeit|Действительность лицензии|许可证有效性|ライセンスの有効性
+Current game|Juego actual|Jogo atual|Jeu actuel|Gioco attuale|Aktuelles Spiel|Текущая игра|当前游戏|現在のゲーム
+Game catalog|Catálogo de juegos|Catálogo de jogos|Catalogue de jeux|Catalogo giochi|Spielekatalog|Каталог игр|游戏目录|ゲームカタログ
+Authenticated|Autenticado|Autenticado|Authentifié|Autenticato|Authentifiziert|Авторизован|已认证|認証済み
+Awaiting key|Esperando clave|Aguardando chave|En attente de clé|In attesa della chiave|Warte auf Schlüssel|Ожидание ключа|等待密钥|キーを待っています
+Restoring saved key|Restaurando clave guardada|Restaurando chave salva|Restauration de la clé|Ripristino chiave salvata|Schlüssel wird wiederhergestellt|Восстановление ключа|正在恢复密钥|保存済みキーを復元中
+Validating|Validando|Validando|Validation|Verifica|Prüfung|Проверка|验证中|認証中
+Valid|Válida|Válida|Valide|Valida|Gültig|Действителен|有效|有効
+Never expires|Nunca vence|Nunca expira|N'expire jamais|Non scade mai|Läuft nie ab|Не истекает|永不过期|無期限
+No time limit|Sin límite de tiempo|Sem limite de tempo|Sans limite de temps|Senza limiti di tempo|Kein Zeitlimit|Без ограничения времени|无时间限制|時間制限なし
+No key required|No requiere clave|Não requer chave|Aucune clé requise|Chiave non richiesta|Kein Schlüssel erforderlich|Ключ не требуется|无需密钥|キー不要
+Expiry unavailable|Vencimiento no disponible|Expiração indisponível|Expiration indisponible|Scadenza non disponibile|Ablaufdatum unbekannt|Срок действия неизвестен|有效期未知|有効期限不明
+Clearing a saved key does not sign you out.|Borrar la clave no cierra tu sesión.|Apagar a chave não encerra a sessão.|Effacer la clé ne vous déconnecte pas.|Eliminare la chiave non disconnette.|Das Löschen meldet dich nicht ab.|Удаление ключа не завершает сеанс.|清除密钥不会退出登录。|キーを削除してもログアウトしません。
+Thumbnail unavailable|Miniatura no disponible|Miniatura indisponível|Miniature indisponible|Miniatura non disponibile|Vorschaubild nicht verfügbar|Миниатюра недоступна|缩略图不可用|サムネイルなし
+Loading thumbnail…|Cargando miniatura…|Carregando miniatura…|Chargement de la miniature…|Caricamento miniatura…|Vorschaubild wird geladen…|Загрузка миниатюры…|正在加载缩略图…|サムネイルを読み込み中…
+Catalog unavailable|Catálogo no disponible|Catálogo indisponível|Catalogue indisponible|Catalogo non disponibile|Katalog nicht verfügbar|Каталог недоступен|目录不可用|カタログ利用不可
+No supported games listed|Sin juegos compatibles|Nenhum jogo compatível|Aucun jeu compatible|Nessun gioco supportato|Keine unterstützten Spiele|Нет поддерживаемых игр|无受支持的游戏|対応ゲームなし
+Reading the Plak game registry.|Leyendo el catálogo de Plak.|Lendo o catálogo do Plak.|Lecture du catalogue Plak.|Lettura del catalogo Plak.|Plak-Katalog wird gelesen.|Чтение каталога Plak.|正在读取 Plak 游戏目录。|Plak のゲーム一覧を読み込み中。
+The registry is currently empty.|El catálogo está vacío.|O catálogo está vazio.|Le catalogue est vide.|Il catalogo è vuoto.|Der Katalog ist leer.|Каталог пуст.|目录目前为空。|カタログは空です。
+Try a different search.|Prueba otra búsqueda.|Tente outra pesquisa.|Essayez une autre recherche.|Prova un'altra ricerca.|Versuche eine andere Suche.|Попробуйте другой поиск.|请尝试其他搜索。|別の検索を試してください。
+No matching recent games|Sin juegos recientes coincidentes|Nenhum jogo recente encontrado|Aucun jeu récent correspondant|Nessun gioco recente trovato|Keine passenden letzten Spiele|Недавние игры не найдены|没有匹配的最近游戏|一致する最近のゲームなし
+Only supported games are shown. Try clearing the search.|Solo se muestran juegos compatibles. Borra la búsqueda.|Apenas jogos compatíveis são exibidos. Limpe a pesquisa.|Seuls les jeux compatibles sont affichés. Effacez la recherche.|Solo i giochi supportati sono mostrati. Cancella la ricerca.|Nur unterstützte Spiele werden angezeigt. Leere die Suche.|Показаны только поддерживаемые игры. Очистите поиск.|仅显示受支持的游戏。请清除搜索。|対応ゲームのみ表示されます。検索を消去してください。
+Verified game opens will appear here.|Aquí aparecerán tus accesos verificados.|Acessos verificados aparecerão aqui.|Les ouvertures vérifiées apparaîtront ici.|Gli accessi verificati appariranno qui.|Bestätigte Spielstarts erscheinen hier.|Подтверждённые запуски появятся здесь.|已验证的游戏访问将显示在此处。|認証済みのゲーム起動がここに表示されます。
+Supported|Compatible|Compatível|Compatible|Supportato|Unterstützt|Поддерживается|支持|対応
+Listed|En catálogo|Listado|Répertorié|Elencato|Gelistet|В каталоге|已列出|掲載済み
+Not listed|No listado|Não listado|Non répertorié|Non elencato|Nicht gelistet|Не в каталоге|未列出|未掲載
+Empty|Vacío|Vazio|Vide|Vuoto|Leer|Пусто|空|空
+Script hub for Roblox games.|Hub de scripts para juegos de Roblox.|Hub de scripts para jogos Roblox.|Hub de scripts pour les jeux Roblox.|Hub di script per giochi Roblox.|Script-Hub für Roblox-Spiele.|Хаб скриптов для игр Roblox.|Roblox 游戏脚本中心。|Roblox ゲーム用スクリプトハブ。
+Preferences restored from this device.|Preferencias restauradas de este dispositivo.|Preferências restauradas deste dispositivo.|Préférences restaurées depuis cet appareil.|Preferenze ripristinate da questo dispositivo.|Einstellungen wiederhergestellt.|Настройки восстановлены с устройства.|已恢复此设备的偏好设置。|この端末の設定を復元しました。
+Preferences saved on this device.|Preferencias guardadas en este dispositivo.|Preferências salvas neste dispositivo.|Préférences enregistrées sur cet appareil.|Preferenze salvate su questo dispositivo.|Einstellungen auf diesem Gerät gespeichert.|Настройки сохранены на устройстве.|偏好设置已保存到此设备。|この端末に設定を保存しました。
+Could not save preferences on this device.|No se pudieron guardar las preferencias.|Não foi possível salvar as preferências.|Impossible d'enregistrer les préférences.|Impossibile salvare le preferenze.|Einstellungen konnten nicht gespeichert werden.|Не удалось сохранить настройки.|无法保存偏好设置。|設定を保存できませんでした。
+Preferences are session-only on this client.|Las preferencias solo duran esta sesión.|Preferências válidas apenas nesta sessão.|Préférences limitées à cette session.|Preferenze valide solo per questa sessione.|Einstellungen gelten nur für diese Sitzung.|Настройки только для текущего сеанса.|偏好设置仅在本次会话有效。|設定はこのセッションのみ有効です。
 ]==], "[^\n]+") do
     local columns=string.split(line,"|")
     View.dictionary[columns[1]]=columns
@@ -536,6 +572,12 @@ function View.refreshLanguage()
                 record.rendered=View.translate(record.source)
                 if current~=record.rendered then obj[prop]=record.rendered end
             end
+        end
+    end
+    for root,button in pairs(View.paintRegistry) do
+        if root.Parent and button.setText then
+            local source=root:GetAttribute("ActionLabel")
+            if type(source)=="string" then button:setText(source) end
         end
     end
     if UI.gui then UI.gui:SetAttribute("Language",Settings.language) end
@@ -928,7 +970,10 @@ function U.action(parent, text, name, primary, callback, scope)
     btn.icon, btn.inkIcon = U.icon(btn.content, name, 15, Theme.ink)
     btn.label = U.label(btn.content, "Text", text, 14, Theme.ink, "bold")
     function btn:setText(value)
-        self.label.Text = value
+        local records = View.localized[self.label]
+        local record = records and records.Text
+        if record then record.source=value; record.rendered=View.translate(value); self.label.Text=record.rendered
+        else self.label.Text=value end
         root:SetAttribute("ActionLabel", value)
         local shown = View.translate(value)
         local width = math.ceil((utf8.len(shown) or #shown) * self.label.TextSize * 0.61) + 26
@@ -2274,7 +2319,7 @@ function View.layoutLanguage(g)
     local sideW=stacked and width or width-mainW-10
     local y=8
     View.placeHeading(l.heading,pad,y,width,g.compact,true); y+=76
-    local cols=mainW>=365 and 3 or mainW>=225 and 2 or 1
+    local cols=mainW>=440 and 3 or mainW>=225 and 2 or 1
     local gap=6
     local cellW=math.max(1,math.floor((mainW-20-(cols-1)*gap)/cols))
     local cellH=g.touch and 64 or 57
@@ -2288,7 +2333,9 @@ function View.layoutLanguage(g)
         U.place(c.flag,7,math.floor((cellH-fw*.65)/2),fw,math.floor(fw*.65))
         local tx=fw+13
         U.place(c.native,tx,8,math.max(1,cellW-tx-5),21)
-        U.place(c.subtitle,tx,29,math.max(1,cellW-tx-5),16)
+        U.place(c.subtitle,tx,29,math.max(1,cellW-tx-18),16)
+        c.native.TextSize=cellW<125 and 11 or 13
+        c.subtitle.TextSize=cellW<125 and 9 or 10
         U.place(c.indicator,cellW-17,cellH-17,13,13)
     end
     local ay=y+panelH+9
@@ -4746,6 +4793,7 @@ function Loader:Destroy()
         UI.gui:Destroy()
     end
     table.clear(UI)
+    table.clear(View.localized)
     if Prefs.dirty then
         Prefs.save()
     end
