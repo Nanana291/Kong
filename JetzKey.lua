@@ -1605,9 +1605,119 @@ end
 -- and is deliberately not used here. Only displayed rows enter the preload queue.
 Catalog.rows, Catalog.media, Catalog.entries, Catalog.results, Catalog.byPlace = {}, {}, {}, {}, {}
 Catalog.status, Catalog.workers, Catalog.revision = "idle", 0, 0
+Catalog.history, Catalog.mode, Catalog.sort = {}, "all", "recent"
+Catalog.historyLimit = 100
 function Catalog.placeId(value)
     local n = U.number(value, 0)
     return n > 0 and n < 9007199254740992 and n == math.floor(n) and n or nil
+end
+function Catalog.historyPath()
+    local player = Services.Players.LocalPlayer
+    return "PLAK/recently_played_" .. tostring(player and player.UserId or 0) .. ".json"
+end
+function Catalog.loadHistory()
+    local read, exists = U.cap("readfile", "read_file"), U.cap("isfile", "is_file")
+    Catalog.history = {}
+    if not read or not exists then
+        Catalog.historyNote = "History is session-only on this client."
+        return
+    end
+    local ok = pcall(function()
+        local path = Catalog.historyPath()
+        if not exists(path) then return end
+        local raw = read(path)
+        assert(type(raw) == "string" and #raw <= 65536)
+        local data = Services.Http:JSONDecode(raw)
+        assert(type(data) == "table" and data.Version == 1 and type(data.Entries) == "table")
+        for _, item in ipairs(data.Entries) do
+            if type(item) == "table" then
+                local place = Catalog.placeId(item.PlaceId)
+                local time = U.number(item.LastOpened, 0)
+                if place and time > 0 and time <= U.now() + 300 and not Catalog.history[place] then
+                    Catalog.history[place] = { place = place, time = math.floor(time), count = math.clamp(math.floor(U.number(item.Count, 1)), 1, 1000000) }
+                end
+            end
+        end
+    end)
+    if not ok then
+        Catalog.history = {}
+        Catalog.historyNote = "Could not read saved history."
+        Catalog.historyReadFailed = true
+    end
+end
+function Catalog.historyEntries()
+    local entries = {}
+    for _, entry in pairs(Catalog.history) do entries[#entries + 1] = entry end
+    table.sort(entries, function(a,b)
+        if a.time ~= b.time then return a.time > b.time end
+        return a.place < b.place
+    end)
+    return entries
+end
+function Catalog.saveHistory()
+    local write, read = U.cap("writefile", "write_file"), U.cap("readfile", "read_file")
+    if not write or not read then
+        Catalog.historyNote = "History is session-only on this client."
+        return false
+    end
+    if Catalog.historyReadFailed then return false end
+    local ok, saved = pcall(function()
+        local make, exists = U.cap("makefolder", "make_folder"), U.cap("isfolder", "is_folder")
+        if make and (not exists or not exists("PLAK")) then pcall(make, "PLAK") end
+        local entries = {}
+        for _, item in ipairs(Catalog.historyEntries()) do
+            if #entries >= Catalog.historyLimit then break end
+            entries[#entries + 1] = { PlaceId = item.place, LastOpened = item.time, Count = item.count }
+        end
+        local raw = Services.Http:JSONEncode({ Version = 1, Entries = entries })
+        local path = Catalog.historyPath()
+        return write(path, raw) ~= false and read(path) == raw
+    end)
+    local success = ok and saved == true
+    Catalog.historyNote = success and nil or "Could not save history on this device."
+    return success
+end
+function Catalog.recordAccess()
+    if not State.authorized or not State.handoff then return false end
+    local place = Catalog.placeId(game.PlaceId)
+    if not place or Catalog.recordedToken == State.token then return false end
+    Catalog.recordedToken = State.token
+    local previous = Catalog.history[place]
+    Catalog.history[place] = { place = place, time = math.floor(U.now()), count = math.min(1000000, previous and previous.count + 1 or 1) }
+    local entries = Catalog.historyEntries()
+    for i = Catalog.historyLimit + 1, #entries do Catalog.history[entries[i].place] = nil end
+    return Catalog.saveHistory()
+end
+function Catalog.relativeTime(time)
+    local seconds = math.max(0, math.floor(U.now() - time))
+    if seconds < 60 then return "Just now" end
+    if seconds < 3600 then return tostring(math.floor(seconds / 60)) .. "m ago" end
+    if seconds < 86400 then return tostring(math.floor(seconds / 3600)) .. "h ago" end
+    return tostring(math.floor(seconds / 86400)) .. "d ago"
+end
+function Catalog.setMode(mode)
+    if not View.requireIdle() or Catalog.mode == mode then return end
+    Catalog.mode = mode
+    Catalog.filter(true)
+    View.layoutGames(State.geometry)
+    View.paint()
+end
+function Catalog.clearHistory()
+    if not View.requireIdle() then return end
+    FX.modal({
+        Title = "Clear history?",
+        Description = "Remove all recently opened games from this device. Your license and preferences are not affected.",
+        ActionText = "Clear History",
+        OnAction = function()
+            if not State.alive then return end
+            table.clear(Catalog.history)
+            Catalog.historyReadFailed = nil
+            local saved = Catalog.saveHistory()
+            Catalog.filter(true)
+            View.paint()
+            Loader:Toast({ Type = saved and "success" or "warning", Title = saved and "History Cleared" or "History Cleared for This Session", Subtitle = Catalog.historyNote or "Your recent games have been removed." })
+        end,
+    })
 end
 function Catalog.artwork(value, place)
     if type(value) == "number" and Catalog.placeId(value) then
@@ -1841,6 +1951,15 @@ function Catalog.newRow()
     card.label = U.label(card.root, "Supported Game", "Supported Game", 10, Theme.secondary, "medium")
     card.title = U.label(card.root, "GameName", "", 17, Theme.ink, "bold")
     card.title.TextWrapped = true
+    card.copy = View.bindBusy(U.action(card.root, "Copy Link", "external", false, function()
+        local item = card.item
+        if Catalog.mode == "recent" and item and item.place then
+            View.link("https://www.roblox.com/games/" .. string.format("%.0f", item.place), "Game Link Copied")
+        end
+    end), function() return Catalog.mode == "recent" and card.item ~= nil end)
+    card.copy.label.TextSize = 10
+    card.copy:setText("Copy Link")
+    card.copy.root.Visible = false
     Life:connect(card.image:GetPropertyChangedSignal("IsLoaded"), function()
         if card.item then
             Catalog.rowState(card)
@@ -1851,14 +1970,23 @@ end
 function Catalog.placeRow(row, index)
     local g = UI.games
     local w, h = g.width - 9, g.rowHeight
-    local art = math.floor(w * (State.geometry.compact and 0.42 or 0.477))
-    local labelX = art + (State.geometry.compact and 25 or 33)
+    local recent = Catalog.mode == "recent"
+    local art = math.floor(w * (recent and 0.27 or (State.geometry.compact and 0.42 or 0.477)))
+    local labelX = art + (recent and 14 or (State.geometry.compact and 25 or 33))
+    local actionWidth = recent and 106 or 0
     U.place(row.root, 2, 3 + (index - 1) * (h + g.gap), w - 2, h)
     U.place(row.art, 2, 2, art, h - 4)
+    row.div.Visible = not recent
     U.place(row.div, art + 16, 11, 1, h - 22)
-    U.place(row.label, labelX, 9, w - labelX - 10, 17)
+    local textW = math.max(12, w - labelX - actionWidth - 12)
+    U.place(row.label, labelX, recent and h - 23 or 9, textW, 17)
     row.title.TextSize = State.geometry.compact and 13 or 17
-    U.place(row.title, labelX, 24, w - labelX - 10, h - 28)
+    U.place(row.title, labelX, recent and 4 or 24, textW, recent and h - 29 or h - 28)
+    row.copy.root.Visible = recent
+    U.place(row.copy.root, w - 108, math.floor((h - 38) / 2), 98, 38)
+    row.copy:enable(recent and View.requireIdle() and row.item ~= nil)
+    local history = recent and row.item and Catalog.history[row.item.place]
+    row.label.Text = history and ("Opened " .. Catalog.relativeTime(history.time) .. " · " .. tostring(history.count) .. "x") or "Supported Game"
 end
 function Catalog.render()
     if not State.alive or not State.visible or State.route ~= "Games" or not UI.games.height then
@@ -1907,9 +2035,18 @@ function Catalog.filter(reset)
     local query = U.trim(UI.games.search.box.Text):lower()
     local results = {}
     for _, item in ipairs(Catalog.entries) do
-        if query == "" or item.fold:find(query, 1, true) then
+        if (Catalog.mode ~= "recent" or (item.place and Catalog.history[item.place]))
+            and (query == "" or item.fold:find(query, 1, true) or (item.place and tostring(item.place):find(query, 1, true))) then
             results[#results + 1] = item
         end
+    end
+    if Catalog.mode == "recent" then
+        table.sort(results, function(a,b)
+            local x,y = Catalog.history[a.place], Catalog.history[b.place]
+            if Catalog.sort == "count" and x.count ~= y.count then return x.count > y.count end
+            if x.time ~= y.time then return x.time > y.time end
+            return a.place < b.place
+        end)
     end
     Catalog.results = results
     if reset then
@@ -1935,6 +2072,10 @@ function Catalog.paintStatus()
         or status == "failed" and (Catalog.reason or "Couldn't load the game registry.")
         or #Catalog.entries == 0 and "The registry is currently empty."
         or "Try a different search."
+    if Catalog.mode == "recent" and status == "ready" and #Catalog.results == 0 then
+        ui.emptyTitle.Text = next(Catalog.history) and "No matching recent games" or "No recent games yet"
+        ui.emptyText.Text = Catalog.historyNote or (next(Catalog.history) and "Only supported games are shown. Try clearing the search." or "Verified game opens will appear here.")
+    end
     if UI.status then
         local entry = Catalog.byPlace[game.PlaceId]
         UI.status.rows[4].value.Text = status ~= "ready" and "Not confirmed"
@@ -1951,6 +2092,18 @@ function View.buildGames()
     UI.games = g
     g.heading = View.heading(g.page, "games", "Supported Games", "Games currently supported by Plak.")
     g.search = View.input(g.page, "Search", "Search game...", "search", false)
+    g.all = View.bindBusy(U.action(g.page, "All Games", "games", false, function() Catalog.setMode("all") end))
+    g.recent = View.bindBusy(U.action(g.page, "Recently Played", "games", false, function() Catalog.setMode("recent") end))
+    g.sort = View.bindBusy(U.action(g.page, "Most Recent", "refresh", false, function()
+        Catalog.sort = Catalog.sort == "recent" and "count" or "recent"
+        Catalog.filter(true)
+        View.layoutGames(State.geometry)
+    end))
+    g.clear = View.bindBusy(U.action(g.page, "Clear History", "x", false, Catalog.clearHistory), function() return next(Catalog.history) ~= nil or Catalog.historyReadFailed == true end)
+    for _, action in ipairs({g.all, g.recent, g.sort, g.clear}) do
+        action.label.TextSize = 11
+        action:setText(action.label.Text)
+    end
     g.list = U.scroll(g.page, "GamesList")
     g.list.ScrollBarImageTransparency = 1
     g.track = U.fill(g.page, "ScrollTrack", Theme.surface)
@@ -1981,8 +2134,29 @@ function View.layoutGames(geometry)
     View.placeHeading(g.heading, pad, tight and 0 or 1, width, geometry.compact, tight)
     local searchY = tiny and 4 or tight and 81 or 103
     local h = math.max(33, geometry.touch and geometry.hit or 0)
-    U.place(g.search.root, pad + 3, searchY, width - 9, h)
-    local listY = searchY + h + (geometry.compact and 11 or 14)
+    local recent = Catalog.mode == "recent"
+    g.heading.title.Text = recent and "Recently Played" or "Supported Games"
+    g.heading.detail.Text = recent and (Catalog.historyNote or "Your recently opened supported games.") or "Games currently supported by Plak."
+    g.search.box.PlaceholderText = recent and "Search recent games..." or "Search game..."
+    -- Keep mode controls reachable even on short landscape displays.
+    local top = tiny and 4 or tight and 70 or 103
+    local gap = 6
+    local half = math.floor((width - gap) / 2)
+    U.place(g.all.root, pad, top, half, h)
+    U.place(g.recent.root, pad + half + gap, top, width - half - gap, h)
+    -- Selected mode remains visually distinguished without an inert enabled action.
+    g.all:enable(recent and View.requireIdle())
+    g.recent:enable(not recent and View.requireIdle())
+    g.sort.root.Visible, g.clear.root.Visible = recent, recent
+    g.sort:setText(Catalog.sort == "recent" and "Most Recent" or "Most Opened")
+    local searchTop = top + h + gap
+    if recent then
+        U.place(g.sort.root, pad, searchTop, half, h)
+        U.place(g.clear.root, pad + half + gap, searchTop, width - half - gap, h)
+        searchTop += h + gap
+    end
+    U.place(g.search.root, pad + 3, searchTop, width - 9, h)
+    local listY = searchTop + h + 8
     local listH = math.max(10, geometry.viewH - listY - 11)
     g.width, g.height, g.rowHeight, g.gap = width, listH, geometry.compact and 66 or 64, 9
     U.place(g.list, pad, listY, width, listH)
@@ -2840,6 +3014,8 @@ function Auth.finish(token, key, message, viaCallback)
             return
         end
         State.handoff = true
+        -- History is informational; a local storage failure cannot block authorization.
+        pcall(Catalog.recordAccess)
         FX.closeValidation()
         State.activity = "Idle"
         if behavior == "destroy" then
@@ -3084,6 +3260,10 @@ function View.paint()
     local idle = View.requireIdle()
     for btn, condition in pairs(UI.busy) do
         btn:enable(idle and (condition == true or condition()))
+    end
+    if UI.games then
+        UI.games.all:enable(idle and Catalog.mode == "recent")
+        UI.games.recent:enable(idle and Catalog.mode ~= "recent")
     end
     local key = UI.key
     local editable = idle
@@ -3856,6 +4036,7 @@ local function initialize()
         end
     end
     Prefs.load()
+    Catalog.loadHistory()
     Env[OWNER] = Loader
     View.shell(parent)
     View.buildKey()
