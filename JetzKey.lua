@@ -5,6 +5,7 @@ local Services = {
     Players = game:GetService("Players"),
     Input = game:GetService("UserInputService"),
     Tween = game:GetService("TweenService"),
+    Run = game:GetService("RunService"),
     Http = game:GetService("HttpService"),
     Media = game:GetService("ContentProvider"),
 }
@@ -2259,21 +2260,25 @@ function FX.build()
     U.corner(halo, 50)
     f.halo = U.border(halo, Theme.coral, 1, 11)
     f.arc = U.make("Frame", f.art, "Spinner", { Size = S(1, 1) })
-    for i = 0, 23 do
+    f.segments = {}
+    for i = 0, 35 do
         local a = (i / 36) * math.pi * 2 - math.pi / 2
         local segment = U.fill(f.arc, "ArcSegment", Theme.coral, {
             AnchorPoint = V(0.5, 0.5),
             Rotation = math.deg(a) + 90,
         })
         U.place(segment, 32 + math.cos(a) * 27, 32 + math.sin(a) * 27, 5.5, 2.15)
-        segment.BackgroundTransparency = 0.72 * (1 - i / 23) ^ 2
+        segment.BackgroundTransparency = 1
+        f.segments[i + 1] = segment
         U.corner(segment, 3)
     end
-    f.check = U.centerIcon(f.art, "check", 32, Theme.coral)
+    f.check = U.centerIcon(f.art, "check", 32, Theme.green)
     f.cross = U.centerIcon(f.art, "x", 28, Theme.error)
     f.checkScale = U.make("UIScale", f.check, "CheckScale", { Scale = 0.62 })
     f.title = U.middle(f.panel, "Title", "Validating...", 15, Theme.ink, "bold")
-    f.title.Position, f.title.Size = UDim2.new(0, 5, 1, -40), UDim2.new(1, -10, 0, 27)
+    f.title.Position, f.title.Size = UDim2.new(0, 5, 1, -47), UDim2.new(1, -10, 0, 25)
+    f.subtitle = U.middle(f.panel, "Subtitle", "", 10, Theme.secondary)
+    f.subtitle.Position, f.subtitle.Size = UDim2.new(0, 5, 1, -23), UDim2.new(1, -10, 0, 16)
 end
 function FX.layout()
     local g = State.geometry
@@ -2312,25 +2317,46 @@ function FX.begin()
     local scope = Scope.new()
     FX.validation = scope
     local f = UI.validation
-    f.title.Text = "Validating..."
+    UI.shade.Visible = false
+    f.title.Text, f.subtitle.Text = "Validating...", "Checking your key"
     f.panel.GroupTransparency, f.panel.Position = 1, S(0.5, 0.53)
     f.arc.Rotation = 0
     f.arc.Visible, f.check.Visible, f.cross.Visible = true, false, false
     f.ring.Color, f.glow.Transparency, f.halo.Transparency = C(52, 45, 55), 1, 1
     UI.shade.BackgroundTransparency = 1
-    scope:later("introduce", Settings.reduced and 0 or 0.12, function()
-        FX.overlayPresent()
-        FX.spin()
-    end)
+    FX.overlayPresent()
+    FX.spin()
 end
 function FX.spin()
     local scope = FX.validation
     if not scope or State.activity ~= "Validating" then
         return
     end
-    local arc = UI.validation.arc
-    arc.Rotation = 0
-    U.tween(scope, "spinner", arc, 1.02, { Rotation = 360 }, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1)
+    scope:remove("spinner")
+    local f = UI.validation
+    local elapsed = 0
+    local function draw(dt)
+        elapsed = (elapsed + dt) % 1.05
+        local head = elapsed / 1.05 * #f.segments
+        for i, segment in ipairs(f.segments) do
+            local distance = (head - (i - 1)) % #f.segments
+            local strength = math.max(0, 1 - distance / 25)
+            segment.BackgroundTransparency = 1 - strength ^ 1.5
+        end
+    end
+    draw(0)
+    -- Essential progress indication stays readable in reduced motion.
+    -- Animate the segments themselves rather than a rotated CanvasGroup subtree.
+    if not Settings.reduced then
+        local connection = Services.Run.RenderStepped:Connect(function(dt)
+            if not State.alive or FX.validation ~= scope or State.activity ~= "Validating" then
+                scope:remove("spinner")
+                return
+            end
+            draw(dt)
+        end)
+        scope:give("spinner", function() connection:Disconnect() end)
+    end
 end
 function FX.settle(success, title)
     local scope, f = FX.validation, UI.validation
@@ -2343,8 +2369,9 @@ function FX.settle(success, title)
     FX.overlayPresent()
     f.arc.Visible = false
     f.title.Text = success and "Validated!" or title
+    f.subtitle.Text = success and "Access granted" or "Verification unsuccessful"
     f.check.Visible, f.cross.Visible = success, not success
-    local color = success and Theme.coral or Theme.error
+    local color = success and Theme.green or Theme.error
     local easing = Enum.EasingStyle.Quad
     U.tween(scope, "finish-ring", f.ring, 0.16, { Color = color }, easing)
     f.glow.Color, f.halo.Color = color, color
@@ -2764,8 +2791,10 @@ function Auth.finish(token, key, message, viaCallback)
     State.activity, State.stage, State.provider =
         "Completing", "authGranted", viaCallback and "Last request confirmed" or "Confirmed by host"
     State.authError, State.message = false, nil
-    View.paint()
     FX.settle(true)
+    -- A cosmetic refresh must not prevent the verified feedback or handoff.
+    local painted = pcall(View.paint)
+    if not painted then warn("[JetZKey] Verified view refresh failed.") end
     local scope = FX.validation
     local behavior, callback = Settings.behavior, State.callbacks.Authorized
     local info = fromHost == "premium" and "Premium access enabled."
@@ -2792,14 +2821,21 @@ function Auth.finish(token, key, message, viaCallback)
         )
         return true
     end
-    local short = Settings.reduced or not State.visible
-    scope:later("granted", short and 0 or 0.28, function()
-        if not expiredDuringExit() then
-            Loader:Toast({ Type = "success", Title = "Access Granted", Subtitle = info })
+    -- A single owned sequence guarantees the result gets render time before
+    -- fade/destruction, even when verification returns in the same scheduler turn.
+    scope:job("verified-exit", function()
+        if State.visible then
+            Services.Run.RenderStepped:Wait()
+            Services.Run.RenderStepped:Wait()
         end
-    end)
-    scope:later("fade-verified", short and 0 or 0.53, FX.fade)
-    scope:later("handoff", short and 0 or 0.83, function()
+        if not State.alive or State.token ~= token or State.handoff or expiredDuringExit() then return end
+        if State.visible then
+            pcall(Loader.Toast, Loader, { Type = "success", Title = "Access Granted", Subtitle = info })
+            task.wait(1.05)
+            if not State.alive or State.token ~= token or State.handoff or expiredDuringExit() then return end
+            FX.fade()
+            if not Settings.reduced then task.wait(0.20) end
+        end
         if not State.alive or State.token ~= token or State.handoff or expiredDuringExit() then
             return
         end
@@ -2884,7 +2920,10 @@ function Auth.validate(value, restore)
             View.paint()
         end
     end)
-    task.defer(function()
+    Life:job("validate-host", function()
+        -- Let Roblox present the modal before starting host work.
+        Services.Run.RenderStepped:Wait()
+        Services.Run.RenderStepped:Wait()
         if not State.alive or State.token ~= token then
             return
         end
@@ -3056,6 +3095,7 @@ function View.paint()
     key.validate:setText(pending and "Validating..." or "Validate Key")
     if pending and State.stage == "authSlow" then
         UI.validation.title.Text = "Still validating..."
+        UI.validation.subtitle.Text = "Waiting for verification"
     end
     key.feedback.Text = State.message or ""
     key.feedback.Visible = State.authError == true
@@ -3314,8 +3354,8 @@ function Loader:SetReducedMotion(value)
         Settings.reduced = value == true
         if Settings.reduced then
             FX.stopAbout()
-            if FX.validation then
-                FX.validation:remove("spinner")
+            if FX.validation and State.activity == "Validating" then
+                FX.spin()
             end
         elseif FX.validation and UI.shade.Visible then
             FX.spin()
