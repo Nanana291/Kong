@@ -2642,7 +2642,7 @@ local function importSeconds(info, seconds)
         info.seconds, info.deadline, info.untilUnix = n, os.clock() + n, U.now() + n
     end
 end
-function Auth.setInfo(info)
+function Auth.setInfo(info, deferPaint)
     local target = State.refresh or State
     local imported
     if type(info) == "table" then
@@ -2654,11 +2654,11 @@ function Auth.setInfo(info)
     if State.refresh then
         target.changed = imported ~= nil
     end
-    if UI.account and not State.refresh then
+    if UI.account and not State.refresh and not deferPaint then
         View.paint()
     end
 end
-function Auth.setExpiry(seconds)
+function Auth.setExpiry(seconds, deferPaint)
     local target = State.refresh or State
     target.expiry = seconds == math.huge and math.huge or math.max(0, U.number(seconds, 0))
     if seconds == math.huge or U.number(seconds, nil) ~= nil then
@@ -2668,7 +2668,7 @@ function Auth.setExpiry(seconds)
             target.changed = true
         end
     end
-    if UI.account and not State.refresh then
+    if UI.account and not State.refresh and not deferPaint then
         View.paint()
     end
 end
@@ -2760,7 +2760,7 @@ function Auth.reject(token, title, message, provider)
     State.authError, State.message, State.provider = true, message, provider
     State.stage, State.activity = "authFailed", "Settling"
     FX.settle(false, title)
-    View.paint()
+    pcall(View.paint)
     local scope = FX.validation
     scope:later("failure", Settings.reduced and 0 or 0.34, function()
         if token ~= State.token or not State.alive then
@@ -2913,15 +2913,16 @@ function Auth.validate(value, restore)
     UI.key.field.box.Text = key
     State.settingKey = false
     FX.begin()
-    View.paint()
+    pcall(View.paint)
     Life:later("slow-validation", 8, function()
         if token == State.token and State.activity == "Validating" then
             State.stage = "authSlow"
             View.paint()
         end
     end)
-    Life:job("validate-host", function()
-        -- Let Roblox present the modal before starting host work.
+    task.defer(function()
+        -- Let Roblox present the modal before starting host work. The host
+        -- waiter owns its cleanup and must be allowed to unwind on cancellation.
         Services.Run.RenderStepped:Wait()
         Services.Run.RenderStepped:Wait()
         if not State.alive or State.token ~= token then
@@ -3587,8 +3588,10 @@ function Auth.settleExternal(accepted, message, info)
         if type(info) ~= "table" or (info.tier ~= "free" and info.tier ~= "premium") then
             return false, "missing_auth_metadata"
         end
-        Auth.setInfo(info)
-        Auth.setExpiry(info.secondsLeft)
+        -- Commit verified metadata before waking the waiting validation worker.
+        -- Account rendering is performed by Auth.finish, not by the transport.
+        Auth.setInfo(info, true)
+        Auth.setExpiry(info.secondsLeft, true)
     end
     req.done, req.accepted, req.message = true, accepted == true, message
     Life:remove(req)
