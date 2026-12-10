@@ -259,6 +259,51 @@ function U.cap(...)
     return nil
 end
 
+-- Boundary diagnostics never include keys, URLs or raw provider errors.
+U.boundaryWarnings = {}
+function U.boundaryFailure(stage, err)
+    local message = type(err) == "string" and err:lower() or ""
+    local kind = (message:find("string",1,true) and message:find("table",1,true)) and "string/table argument mismatch" or "call failed"
+    local id = stage .. ":" .. kind
+    if not U.boundaryWarnings[id] then
+        U.boundaryWarnings[id] = true
+        warn("[JetZKey/" .. stage .. "] " .. kind)
+    end
+end
+function U.getText(url)
+    if type(url) ~= "string" or url == "" then return false, nil end
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    if ok and type(body) == "string" and body ~= "" then return true, body end
+    local direct = U.cap("httpget", "http_get", "HttpGet", "HttpGetAsync")
+    if direct then
+        local got, value = pcall(direct, url)
+        if got and type(value) == "string" and value ~= "" then return true, value end
+    end
+    local adapter = U.cap("request", "http_request", "httpRequest", "httprequest")
+    if type(adapter) ~= "function" then return false, nil end
+    local function responseBody(response)
+        if type(response) == "string" then return response ~= "" and response or nil end
+        if type(response) ~= "table" then return nil end
+        local code = U.number(response.StatusCode or response.Status or response.status_code, 0)
+        local value = response.Body or response.body
+        if code >= 200 and code < 300 and type(value) == "string" and value ~= "" then return value end
+        return nil
+    end
+    local requested, response = pcall(adapter, {
+        Url=url, Method="GET", Headers={Accept="application/json"}, Timeout=8,
+    })
+    if not requested then
+        local err = type(response) == "string" and response:lower() or ""
+        if err:find("string",1,true) and err:find("table",1,true) then
+            -- Retry only a read-only GET on an explicit signature error.
+            requested, response = pcall(adapter, url)
+        end
+    end
+    local raw = requested and responseBody(response) or nil
+    if raw then return true, raw end
+    if not requested then U.boundaryFailure("Catalog.HTTP", response) end
+    return false, nil
+end
 function U.url(value)
     local url = U.trim(value)
     return #url <= 2048 and not url:find("[%s%z]") and url:match("^https://[^/?#]+") and url or nil
@@ -539,7 +584,8 @@ function View.detectLanguage()
     return View.languages[code] and code or "en"
 end
 function View.translate(value)
-    if type(value)~="string" or Settings.language=="en" then return value end
+    if type(value) ~= "string" then return U.text(value, 2048) end
+    if Settings.language=="en" then return value end
     local entry=View.dictionary[value]
     if not entry then return value end
     for i,code in ipairs(View.languageOrder) do
@@ -970,6 +1016,10 @@ function U.action(parent, text, name, primary, callback, scope)
     btn.icon, btn.inkIcon = U.icon(btn.content, name, 15, Theme.ink)
     btn.label = U.label(btn.content, "Text", text, 14, Theme.ink, "bold")
     function btn:setText(value)
+        if type(value) ~= "string" then
+            U.boundaryFailure("Action.SetText", "expected string, got " .. typeof(value))
+            return false
+        end
         local records = View.localized[self.label]
         local record = records and records.Text
         if record then record.source=value; record.rendered=View.translate(value); self.label.Text=record.rendered
@@ -1662,7 +1712,7 @@ function Auth.duration(seconds)
     return string.format("%dd %02dh %02dm", math.floor(minutes / 1440), math.floor(minutes / 60) % 24, minutes % 60)
 end
 function Auth.mask(key)
-    if not key then
+    if type(key) ~= "string" or key == "" then
         return "Unavailable"
     end
     local len = utf8.len(key)
@@ -2528,29 +2578,7 @@ function Catalog.fetch()
     end)
     -- Do not start catalog HTTP while initializing or block input/validation.
     Life:job("registry", function()
-        local ok, raw = pcall(function()
-            return game:HttpGet(REGISTRY)
-        end)
-        if not State.alive or revision ~= Catalog.revision then
-            return
-        end
-        if not ok then
-            local adapter = U.cap("request", "http_request", "httpRequest", "httprequest")
-            if adapter then
-                local requested, response = pcall(adapter, {
-                    Url = REGISTRY,
-                    Method = "GET",
-                    Headers = { Accept = "application/json" },
-                    Timeout = 8,
-                })
-                local code = requested
-                        and type(response) == "table"
-                        and U.number(response.StatusCode or response.Status or response.status_code, 0)
-                    or 0
-                ok = code >= 200 and code < 300
-                raw = ok and (response.Body or response.body) or nil
-            end
-        end
+        local ok, raw = U.getText(REGISTRY)
         if not State.alive or revision ~= Catalog.revision then
             return
         end
@@ -2916,7 +2944,12 @@ end
 -- Community and license offerings -------------------------------------------
 function View.link(url, copiedTitle)
     local write = U.cap("setclipboard", "toclipboard", "writeclipboard")
+    if type(url) ~= "string" or url == "" then
+        U.boundaryFailure("Clipboard.CopyLink", "expected string, got " .. typeof(url))
+        return false
+    end
     local ok, result = U.call(write, url)
+    if not ok and write then U.boundaryFailure("Clipboard.CopyLink", result) end
     if not State.alive then
         return false
     end
@@ -3846,6 +3879,7 @@ function Auth.validate(value, restore)
         task.wait(0.20)
         if not State.alive or State.token ~= token then return end
         local ok, result, message = pcall(callback, key)
+        if not ok then U.boundaryFailure("Host.Validate", result) end
         if State.alive and State.token == token then task.wait(0.25) end
         if not State.alive or State.token ~= token then
             return
@@ -4552,6 +4586,7 @@ function Auth.externalWait(key)
         Auth.settleExternal(false, "The FlowAuth confirmation timed out.")
     end)
     local ok, submitted = pcall(callback, key, Loader)
+    if not ok then U.boundaryFailure("Host.KeySubmit", submitted) end
     if not ok or submitted == false then
         Auth.settleExternal(false)
     end
@@ -4833,8 +4868,9 @@ local function initialize()
     View.refreshLanguage()
     Catalog.fetch()
 end
-local ok = pcall(initialize)
+local ok, initError = pcall(initialize)
 if not ok then
+    U.boundaryFailure("Initialize", initError)
     Loader:Destroy()
     -- Initialization diagnostics must never include raw host/parser exceptions.
     error("[JetZKey] Could not initialize the native key window.", 0)
