@@ -682,21 +682,21 @@ function U.number(x: any, default: number): number
 end
 
 function U.str(x: any, default: string?): string
-    if type(x) ~= "string" then
-        return default or ""
-    end
-    if utf8.len(x) == nil then
-        return default or ""
+    local fallback = if type(default) == "string" and utf8.len(default) ~= nil then default else ""
+    if type(x) ~= "string" or utf8.len(x) == nil then
+        return fallback
     end
     return x
 end
 
 function U.cut(s: string, n: number): string
+    s = U.str(s)
     local i = utf8.offset(s, n + 1)
     return if i then string.sub(s, 1, i - 1) else s
 end
 
 function U.measure(s: string, size: number): number
+    s = U.str(s)
     return math.ceil((utf8.len(s) or #s) * size * 0.607)
 end
 
@@ -777,6 +777,9 @@ function U.executorEnvironments(): { any }
 end
 
 function U.resolveExecutor(name: string): (any, string?)
+    if type(name) ~= "string" or name == "" then
+        return nil, nil
+    end
     local aliases = ExecutorAliases[name] or { name }
     local environments = U.executorEnvironments()
 
@@ -855,12 +858,15 @@ function U.bootedAt(): number
 end
 
 function U.copyText(value: string): boolean
+    if type(value) ~= "string" or utf8.len(value) == nil then
+        return false
+    end
     local fn = U.resolveExecutor("setclipboard")
     if type(fn) ~= "function" then
         return false
     end
-    local ok = pcall(fn, value)
-    return ok
+    local ok, result = pcall(fn, value)
+    return ok and result ~= false
 end
 
 function U.readClipboard(): string?
@@ -985,10 +991,11 @@ function U.inputKey(i: InputObject): any
 end
 
 function U.keyText(key: any): string
-    if not key then
+    local valid, normalized = U.key(key)
+    if not valid or not normalized then
         return "[NONE]"
     end
-    local name = key.Name
+    local name = normalized.Name
     if name == "RightShift" then
         name = "RShift"
     elseif name == "LeftShift" then
@@ -1319,7 +1326,7 @@ end
 
 function U.text(w: any, scope: any, parent: Instance, role: string, text: string, color: any, props: Payload?): any
     local obj = U.make("TextLabel", parent, {
-        Text = text,
+        Text = U.str(text),
         FontFace = if role == "Brand" then BOLD elseif role == "Tooltip" or role == "Muted" then FACE else MEDIUM,
         TextSize = D.Typography[role] or D.Typography.Control,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -10425,15 +10432,25 @@ function P.ProfileManager:Resolve(key: string): any
 end
 
 function P.ProfileManager:Call(key: string, ...: any): (boolean, any)
+    local path, payload = ...
+    if type(key) ~= "string" or type(path) ~= "string" or path == "" then
+        return false, "Invalid filesystem path or operation"
+    end
+    if key == "writefile" and type(payload) ~= "string" then
+        return false, "Write requires encoded JSON text"
+    end
     local fn = self:Resolve(key)
     if type(fn) ~= "function" then
         return false, "Executor function unavailable: " .. key
     end
     local ok, result = pcall(fn, ...)
     if ok then
+        if (key == "writefile" or key == "makefolder" or key == "delfile") and result == false then
+            return false, "Filesystem operation rejected: " .. key
+        end
         return true, result
     end
-    return false, tostring(result)
+    return false, "Filesystem " .. key .. ": " .. tostring(result)
 end
 
 function P.ProfileManager:EnsureFolder(path: string): (boolean, any)
@@ -11631,8 +11648,7 @@ function P.Window:AddSettings(options: any)
             ctx.Cleanup(life)
             local lifetime, monthly
             local function copyStore()
-                local clipboard = U.resolveExecutor("setclipboard")
-                local ok = type(clipboard) == "function" and pcall(clipboard, storeURL)
+                local ok = U.copyText(storeURL)
                 self:Notify({
                     Title = ok and "Purchase link copied" or "Clipboard unavailable",
                     Description = ok and storeURL or "Copy the store URL manually: " .. storeURL,
@@ -11723,8 +11739,7 @@ function P.Window:AddSettings(options: any)
                 join.Text = self:Translate("Join Community")
             end)
             life:Give(join.Activated:Connect(function()
-                local clipboard = U.resolveExecutor("setclipboard")
-                local ok = type(clipboard) == "function" and pcall(clipboard, discordURL)
+                local ok = U.copyText(discordURL)
                 self:Notify({
                     Title = ok and "Discord link copied" or "Clipboard unavailable",
                     Description = ok and discordURL or "Join manually at " .. discordURL,
@@ -13009,22 +13024,41 @@ do
     end
 
     function U.httpGet(url: string): string?
+        if type(url) ~= "string" or url == "" then return nil end
+        -- Prefer APIs that explicitly accept a URL string.
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if ok and type(body) == "string" and body ~= "" then return body end
+        local direct = U.resolveExecutor("httpget")
+        if type(direct) == "function" then
+            local got, raw = pcall(direct, url)
+            if got and type(raw) == "string" and raw ~= "" then return raw end
+        end
         local request = U.resolveExecutor("request")
-        if type(request) == "function" then
-            local ok, response = pcall(request, {
-                Url = url,
-                Method = "GET",
-                Headers = { Accept = "application/json" },
-            })
-            if ok and type(response) == "table" and response.StatusCode == 200 and type(response.Body) == "string" then
-                return response.Body
+        if type(request) ~= "function" then return nil end
+        local requested, response = pcall(request, {
+            Url = url, Method = "GET", Headers = { Accept = "application/json" },
+        })
+        if not requested and type(response) == "string" then
+            local lower = response:lower()
+            if lower:find("string",1,true) and lower:find("table",1,true) then
+                requested, response = pcall(request, url)
+            end
+        end
+        if not requested then
+            if not U.httpFailureReported then
+                U.httpFailureReported = true
+                warn("[JetZUi/HTTP] Server list request failed; check executor HTTP compatibility.")
             end
             return nil
         end
-        local ok, body = pcall(function()
-            return game:HttpGet(url)
-        end)
-        return if ok and type(body) == "string" then body else nil
+        if type(response) == "string" then return if response ~= "" then response else nil end
+        if type(response) ~= "table" then return nil end
+        local code = tonumber(response.StatusCode or response.Status or response.status_code)
+        local raw = response.Body or response.body
+        if code and code >= 200 and code < 300 and type(raw) == "string" and raw ~= "" then
+            return raw
+        end
+        return nil
     end
 
     function U.localListServers(placeId: number): { any }?
