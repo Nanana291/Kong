@@ -261,14 +261,50 @@ end
 
 -- Boundary diagnostics never include keys, URLs or raw provider errors.
 U.boundaryWarnings = {}
-function U.boundaryFailure(stage, err)
-    local message = type(err) == "string" and err:lower() or ""
-    local kind = (message:find("string",1,true) and message:find("table",1,true)) and "string/table argument mismatch" or "call failed"
+function U.isStringTableMismatch(err)
+    if type(err) ~= "string" then return false end
+    local message = err:lower()
+    return message:find("string", 1, true) ~= nil and message:find("table", 1, true) ~= nil
+end
+function U.boundaryFailure(stage, err, trace)
+    local kind = U.isStringTableMismatch(err) and "string/table argument mismatch" or "call failed"
     local id = stage .. ":" .. kind
     if not U.boundaryWarnings[id] then
         U.boundaryWarnings[id] = true
-        warn("[JetZKey/" .. stage .. "] " .. kind)
+        warn("[JetZKey/" .. stage .. "] " .. kind .. (trace and (" | " .. trace) or ""))
     end
+end
+-- Preserve the host's callback arguments and result contract. Capture line
+-- numbers while the failing stack is still alive; never print raw errors,
+-- source strings, license keys, tokens or host payloads.
+function U.invokeHost(stage, callback, ...)
+    local args = table.pack(...)
+    local kinds = {}
+    for i = 1, args.n do kinds[i] = typeof(args[i]) end
+    local function capture(err)
+        local lines = {}
+        if type(debug) == "table" and type(debug.info) == "function" then
+            for level = 2, 18 do
+                local ok, line = pcall(debug.info, level, "l")
+                if not ok or line == nil then break end
+                if type(line) == "number" and line > 0 then lines[#lines+1] = tostring(line) end
+            end
+        end
+        return { mismatch = U.isStringTableMismatch(err), trace = "args=" .. table.concat(kinds, ",") .. " | frames=" .. table.concat(lines, ">") }
+    end
+    local ok, result, message = xpcall(function()
+        return callback(table.unpack(args, 1, args.n))
+    end, capture)
+    if not ok then
+        local failure = type(result) == "table" and result or {}
+        local reason = failure.mismatch and "expected string, got table" or "host callback failed"
+        U.boundaryFailure(stage, reason, failure.trace)
+        return false, nil, reason
+    end
+    if result ~= true and U.isStringTableMismatch(message) then
+        U.boundaryFailure(stage .. ".ReturnedError", message, "args=" .. table.concat(kinds, ","))
+    end
+    return true, result, message
 end
 function U.getText(url)
     if type(url) ~= "string" or url == "" then return false, nil end
@@ -3685,7 +3721,10 @@ local Failure = {
     },
 }
 function Auth.failure(message, key, raised, malformed)
-    if raised then
+    if raised or U.isStringTableMismatch(message) then
+        if U.isStringTableMismatch(message) then
+            return "Validation Failed", "The host passed a table to a string-only API.", "Not confirmed"
+        end
         return "Validation Failed", "The validation handler did not finish successfully.", "Not confirmed"
     end
     if malformed then
@@ -3807,10 +3846,7 @@ function Auth.finish(token, key, message, viaCallback)
         if callback then
             -- Host work must survive the UI scope it just left, and is never retried.
             task.defer(function()
-                local ok = pcall(callback, key, hostMessage, Loader)
-                if not ok then
-                    warn("[JetZKey] Authorized callback failed.")
-                end
+                U.invokeHost("Host.Authorized", callback, key, hostMessage, Loader)
             end)
         end
     end)
@@ -3878,8 +3914,7 @@ function Auth.validate(value, restore)
         -- A synchronous executor call may otherwise block every frame until it returns.
         task.wait(0.20)
         if not State.alive or State.token ~= token then return end
-        local ok, result, message = pcall(callback, key)
-        if not ok then U.boundaryFailure("Host.Validate", result) end
+        local ok, result, message = U.invokeHost("Host.Validate", callback, key)
         if State.alive and State.token == token then task.wait(0.25) end
         if not State.alive or State.token ~= token then
             return
@@ -4585,10 +4620,9 @@ function Auth.externalWait(key)
     Life:later(req, 30, function()
         Auth.settleExternal(false, "The FlowAuth confirmation timed out.")
     end)
-    local ok, submitted = pcall(callback, key, Loader)
-    if not ok then U.boundaryFailure("Host.KeySubmit", submitted) end
+    local ok, submitted, submitMessage = U.invokeHost("Host.KeySubmit", callback, key, Loader)
     if not ok or submitted == false then
-        Auth.settleExternal(false)
+        Auth.settleExternal(false, U.isStringTableMismatch(submitMessage) and "The host passed a table to a string-only API." or nil)
     end
     if not req.done then
         req.signal.Event:Wait()
