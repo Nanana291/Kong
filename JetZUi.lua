@@ -5116,7 +5116,7 @@ function Library:CreateWindow(options: WindowOptions?): (WindowHandle | false, s
         Name = id,
         ResetOnSpawn = false,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-        DisplayOrder = math.clamp(math.round(U.number(c.DisplayOrder, 70)), -100000, 100000),
+        DisplayOrder = 2147483647, -- Maximum signed 32-bit layer priority.
         ScreenInsets = Enum.ScreenInsets.None,
         IgnoreGuiInset = true,
         ClipToDeviceSafeArea = false,
