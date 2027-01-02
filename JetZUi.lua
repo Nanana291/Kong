@@ -5454,6 +5454,10 @@ function P.Row:_dependencySync()
     self:_refreshState()
     U.parentChanged(self, "dependency")
     if changed then
+        -- The settings are a visual sibling of the row; sync after the row's own state changes.
+        if self._settings and not self._settings._dead then
+            self._settings:_dependencySync()
+        end
         U.emit(self, "DependencyChanged", active, self)
     end
 end
@@ -5511,6 +5515,9 @@ function P.Row:ClearDependency()
     end
     self:_refreshState()
     U.parentChanged(self, "dependency")
+    if self._settings and not self._settings._dead then
+        self._settings:_dependencySync()
+    end
     return true
 end
 
@@ -5652,11 +5659,21 @@ function P.Dependency:IsActive(): boolean
     if self._condition ~= nil then
         return U.dependencyEval(self._w, self, self._condition)
     end
+    -- Activation follows the master's state, not whether its page is currently rendered.
+    -- The settings share the same GUI parent and are hidden naturally with that page.
     return self._owner._value == true
         and self._owner._visible
+        and not self._owner._dependencyHidden
         and not self._owner:_isDisabled()
         and not self._owner:_isDependencyBlocked()
-        and (not self._owner._root or U.guiVisible(self._owner._root))
+end
+
+function P.Dependency:_shouldShow(active: boolean): boolean
+    return self._groupVisible
+        and self._owner._visible
+        and not self._owner._dependencyHidden
+        and self._expanded
+        and (self._mode ~= "Reveal" or active)
 end
 
 function P.Dependency:_dependencySync(source: any?, immediate: boolean?)
@@ -5670,10 +5687,7 @@ function P.Dependency:_dependencySync(source: any?, immediate: boolean?)
     if active and self._lastActive == false and self._mode == "Reveal" then
         self._expanded = true
     end
-    local shown = self._groupVisible
-        and self._owner._visible
-        and self._expanded
-        and (self._mode ~= "Reveal" or active)
+    local shown = self:_shouldShow(active)
     local target = if shown then self._list.AbsoluteContentSize.Y else 0
     self._dependencyDisabled = not active and self._mode == "Disable"
     self._dependencyBlocked = not active and self._mode == "Dim"
@@ -5690,7 +5704,7 @@ function P.Dependency:_dependencySync(source: any?, immediate: boolean?)
         local delay = if immediate or self._w._speed <= 0 then nil else D.Animation.nav / self._w._speed
         if delay then
             U.later(self, self._life, "dependencyHide", delay, function()
-                if not self._dead and (not self._groupVisible or not self._expanded or (self._mode == "Reveal" and not self:IsActive())) then
+                if not self._dead and not self:_shouldShow(self:IsActive()) then
                     self._root.Visible = false
                 end
             end)
